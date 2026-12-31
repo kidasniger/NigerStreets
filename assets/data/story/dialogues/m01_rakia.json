@@ -1,0 +1,9 @@
+{
+  "id": "m01_rakia",
+  "start": "n1",
+  "nodes": {
+    "n1": {"speaker": "Rakia", "text": "Ne commence pas à le taquiner. Il a école.", "next": "n2"},
+    "n2": {"speaker": "Moussa", "text": "Je vais passer au garage. Je reviens avec quelque chose pour le déjeuner.", "next": "n3"},
+    "n3": {"speaker": "Rakia", "text": "Ne dépense pas tout pour nous. Garde aussi un peu pour toi.", "next": ""}
+  }
+}

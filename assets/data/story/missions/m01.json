@@ -1,0 +1,14 @@
+{
+  "id": "m01",
+  "title": "Le réveil",
+  "chapter": 1,
+  "objectives": [
+    {"id": "sortir_chambre", "text": "Sortir de la chambre"},
+    {"id": "parler_sani", "text": "Parler à Sani"},
+    {"id": "rejoindre_rakia", "text": "Rejoindre Rakia dans la cour"},
+    {"id": "appel_abdoul", "text": "Répondre à l’appel d’Abdoul"}
+  ],
+  "on_complete": {
+    "set_flags": ["TELEPHONE_DEBLOQUE", "JOURNAL_DEBLOQUE"]
+  }
+}

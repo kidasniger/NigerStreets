@@ -21,12 +21,15 @@ config/quit_on_go_back=false
 config/features=PackedStringArray("4.7", "GL Compatibility")
 run/max_fps=60
 boot_splash/bg_color=Color(0.025, 0.035, 0.06, 1)
-config/icon="res://icon.png"
 boot_splash/show_image=false
+config/icon="res://icon.png"
 
 [autoload]
 
 UpdateChecker="*res://scripts/update_checker.gd"
+StoryState="*res://scripts/story_state.gd"
+MissionManager="*res://scripts/mission_manager.gd"
+DialogueManager="*res://scripts/dialogue_manager.gd"
 
 [display]
 

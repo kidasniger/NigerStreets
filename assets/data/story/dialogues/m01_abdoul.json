@@ -1,0 +1,9 @@
+{
+  "id": "m01_abdoul",
+  "start": "n1",
+  "nodes": {
+    "n1": {"speaker": "Abdoul", "text": "Grand frère du garage ! Tu dors encore ? J’ai une voiture qui m’attend.", "next": "n2"},
+    "n2": {"speaker": "Moussa", "text": "Tu as surtout une dette qui t’attend.", "next": "n3"},
+    "n3": {"speaker": "Abdoul", "text": "Aujourd’hui, je viens avec de l’argent. Enfin… avec une possibilité d’argent.", "next": ""}
+  }
+}

@@ -1,3 +1,8 @@
 # Cache d'import Godot : régénéré à l'ouverture du projet, jamais versionné
 .godot/
 android/
+
+# Build Web (généré par l'export Godot ou la CI, jamais versionné)
+web/*
+!web/.gdignore
+!web/.nojekyll

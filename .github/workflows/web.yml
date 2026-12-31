@@ -1,0 +1,101 @@
+name: Build & Deploy Web (GitHub Pages)
+
+# Exporte le jeu en Web (WebAssembly / WebGL 2) dans web/ puis le publie sur GitHub Pages.
+# Prérequis une seule fois : Settings → Pages → Build and deployment → Source = « GitHub Actions ».
+# URL publique : https://<compte>.github.io/<dépôt>/
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: nigerstreets-web-pages
+  cancel-in-progress: false
+
+env:
+  GODOT_VERSION: "4.7.2"
+  GODOT_DOWNLOAD_URL: "https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip"
+  TEMPLATES_DOWNLOAD_URL: "https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_export_templates.tpz"
+  WEB_DIR: "web"
+
+jobs:
+  build:
+    name: Export Web
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          lfs: true
+
+      - name: Cache Godot + templates d'export
+        id: cache_godot
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/godot-bin
+            ~/.local/share/godot/export_templates
+          key: godot-${{ env.GODOT_VERSION }}-web-v1
+
+      - name: Installer Godot et les templates Web
+        if: steps.cache_godot.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          TPZ_DIR="$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable"
+          mkdir -p "$HOME/godot-bin" "$TPZ_DIR"
+
+          curl -L --fail --retry 5 --retry-all-errors -o /tmp/godot.zip "$GODOT_DOWNLOAD_URL"
+          unzip -q -o /tmp/godot.zip -d "$HOME/godot-bin"
+          chmod +x "$HOME/godot-bin/Godot_v${GODOT_VERSION}-stable_linux.x86_64"
+
+          # Le .tpz fait ~1,2 Go : on n'extrait que les templates Web (nothreads + dlink) et version.txt.
+          curl -L --fail --retry 5 --retry-all-errors -o /tmp/templates.tpz "$TEMPLATES_DOWNLOAD_URL"
+          unzip -q -j -o /tmp/templates.tpz 'templates/web_*' 'templates/version.txt' -d "$TPZ_DIR"
+
+          rm -f /tmp/godot.zip /tmp/templates.tpz
+          ls -lh "$HOME/godot-bin" "$TPZ_DIR"
+
+      - name: Exporter le build Web
+        run: |
+          set -euo pipefail
+          GODOT="$HOME/godot-bin/Godot_v${GODOT_VERSION}-stable_linux.x86_64"
+          mkdir -p "$WEB_DIR"
+          touch "$WEB_DIR/.nojekyll"
+
+          # 1er passage : importe les ressources (cache .godot absent sur un checkout neuf).
+          "$GODOT" --headless --path . --import
+
+          # Export selon le preset « Web » de export_presets.cfg (chemin web/index.html).
+          "$GODOT" --headless --path . --export-release "Web" "$WEB_DIR/index.html"
+
+          ls -lh "$WEB_DIR"
+          test -s "$WEB_DIR/index.html"
+          test -s "$WEB_DIR/index.pck"
+          test -s "$WEB_DIR/index.wasm"
+
+      - name: Configurer Pages
+        uses: actions/configure-pages@v6
+
+      - name: Uploader l'artefact Pages
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: web
+
+  deploy:
+    name: Déployer sur GitHub Pages
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Déploiement
+        id: deployment
+        uses: actions/deploy-pages@v5

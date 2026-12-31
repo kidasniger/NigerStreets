@@ -28,6 +28,10 @@ var _manual_cb := Callable()   # résultat d'une vérification manuelle (bouton 
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS   # la progression doit vivre même en pause
+	# Version Web : le site est toujours à jour, et un APK Android ne s'installe pas
+	# depuis un navigateur → aucune vérification de release.
+	if OS.has_feature("web"):
+		return
 	get_tree().create_timer(CHECK_DELAY).timeout.connect(_check)
 
 func _process(_delta: float) -> void:
@@ -43,6 +47,10 @@ func _process(_delta: float) -> void:
 ## Callback appelé avec un message de statut : chaîne vide si une mise à jour
 ## existe (la popup d'installation s'ouvre à la place).
 func check_manual(on_done: Callable) -> void:
+	if OS.has_feature("web"):
+		if on_done.is_valid():
+			on_done.call("La version Web est toujours à jour.")
+		return
 	if popup_open or _http != null:
 		if on_done.is_valid():
 			on_done.call("" if popup_open else "Une vérification est déjà en cours…")

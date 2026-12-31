@@ -1,0 +1,8 @@
+{
+  "id": "m01_sani",
+  "start": "n1",
+  "nodes": {
+    "n1": {"speaker": "Sani", "text": "Tu avais promis de m’expliquer les maths hier.", "next": "n2"},
+    "n2": {"speaker": "Moussa", "text": "Et toi, tu avais promis de dormir tôt. On est quittes.", "next": ""}
+  }
+}
