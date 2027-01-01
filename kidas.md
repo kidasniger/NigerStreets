@@ -72,13 +72,13 @@ Jeu en monde ouvert à Zinder : explore la ville réelle à pied et en voiture, 
 
 # Captures d'écran
 
-- ![Couverture](https://raw.githubusercontent.com/kidasniger/NigerStreets/main/docs/images/cover.png)
-- ![Rond-point ELF vu du ciel](https://raw.githubusercontent.com/kidasniger/NigerStreets/main/docs/images/rond-point-elf.png)
-- ![Rue du quartier ELF](https://raw.githubusercontent.com/kidasniger/NigerStreets/main/docs/images/rue-elf.png)
-- ![Grande Mosquée](https://raw.githubusercontent.com/kidasniger/NigerStreets/main/docs/images/grande-mosquee.png)
-- ![Quartier du Grand Marché](https://raw.githubusercontent.com/kidasniger/NigerStreets/main/docs/images/grand-marche.png)
-- ![Carte et téléportation](https://raw.githubusercontent.com/kidasniger/NigerStreets/main/docs/images/carte-teleportation.png)
-- ![Touches de conduite](https://raw.githubusercontent.com/kidasniger/NigerStreets/main/docs/images/touches-conduite.png)
+- ![](https://raw.githubusercontent.com/kidasniger/NigerStreets/main/docs/images/cover.png)
+- ![](https://raw.githubusercontent.com/kidasniger/NigerStreets/main/docs/images/rond-point-elf.png)
+- ![](https://raw.githubusercontent.com/kidasniger/NigerStreets/main/docs/images/rue-elf.png)
+- ![](https://raw.githubusercontent.com/kidasniger/NigerStreets/main/docs/images/grande-mosquee.png)
+- ![](https://raw.githubusercontent.com/kidasniger/NigerStreets/main/docs/images/grand-marche.png)
+- ![](https://raw.githubusercontent.com/kidasniger/NigerStreets/main/docs/images/carte-teleportation.png)
+- ![](https://raw.githubusercontent.com/kidasniger/NigerStreets/main/docs/images/touches-conduite.png)
 
 # Vidéos
 
