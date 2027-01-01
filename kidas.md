@@ -1,7 +1,7 @@
 ---
 name: "NigerStreets"
 slug: "nigerstreets"
-version: "1.0-b41"
+version: "1.0-b42"
 status: "En développement actif"
 category: "Jeu en monde ouvert"
 author: "kidasniger"
@@ -20,7 +20,7 @@ github: "https://github.com/kidasniger/NigerStreets"
 demo: "https://kidasniger.github.io/NigerStreets/"
 website: "https://kidasniger.github.io/NigerStreets/"
 documentation: "Non publiée"
-download: "https://github.com/kidasniger/NigerStreets/releases/download/v1.0-b41/NigerStreets-v1.0-b41.apk"
+download: "https://github.com/kidasniger/NigerStreets/releases/download/v1.0-b42/NigerStreets-v1.0-b42.apk"
 icon: "https://raw.githubusercontent.com/kidasniger/NigerStreets/main/docs/images/icon.png"
 cover: "https://raw.githubusercontent.com/kidasniger/NigerStreets/main/docs/images/cover.png"
 ---
@@ -72,25 +72,25 @@ Jeu en monde ouvert à Zinder : explore la ville réelle à pied et en voiture, 
 
 # Captures d'écran
 
-- Couverture : https://raw.githubusercontent.com/kidasniger/NigerStreets/main/docs/images/cover.png
-- Rond-point ELF vu du ciel : https://raw.githubusercontent.com/kidasniger/NigerStreets/main/docs/images/rond-point-elf.png
-- Rue du quartier ELF : https://raw.githubusercontent.com/kidasniger/NigerStreets/main/docs/images/rue-elf.png
-- Grande Mosquée : https://raw.githubusercontent.com/kidasniger/NigerStreets/main/docs/images/grande-mosquee.png
-- Quartier du Grand Marché : https://raw.githubusercontent.com/kidasniger/NigerStreets/main/docs/images/grand-marche.png
-- Carte et téléportation : https://raw.githubusercontent.com/kidasniger/NigerStreets/main/docs/images/carte-teleportation.png
-- Touches de conduite : https://raw.githubusercontent.com/kidasniger/NigerStreets/main/docs/images/touches-conduite.png
+- https://raw.githubusercontent.com/kidasniger/NigerStreets/main/docs/images/cover.png
+- https://raw.githubusercontent.com/kidasniger/NigerStreets/main/docs/images/rond-point-elf.png
+- https://raw.githubusercontent.com/kidasniger/NigerStreets/main/docs/images/rue-elf.png
+- https://raw.githubusercontent.com/kidasniger/NigerStreets/main/docs/images/grande-mosquee.png
+- https://raw.githubusercontent.com/kidasniger/NigerStreets/main/docs/images/grand-marche.png
+- https://raw.githubusercontent.com/kidasniger/NigerStreets/main/docs/images/carte-teleportation.png
+- https://raw.githubusercontent.com/kidasniger/NigerStreets/main/docs/images/touches-conduite.png
 
 # Vidéos
 
-- Présentation du jeu (1 min 6 s) : https://raw.githubusercontent.com/kidasniger/NigerStreets/main/docs/videos/nigerstreets-presentation.mp4
-- Gameplay, toutes les actions du personnage et conduite (1 min 54 s) : https://raw.githubusercontent.com/kidasniger/NigerStreets/main/docs/videos/nigerstreets-gameplay.mp4
+- https://raw.githubusercontent.com/kidasniger/NigerStreets/main/docs/videos/nigerstreets-presentation.mp4
+- https://raw.githubusercontent.com/kidasniger/NigerStreets/main/docs/videos/nigerstreets-gameplay.mp4
 
 # Téléchargements
 
 ## Android
 
-- URL: "https://github.com/kidasniger/NigerStreets/releases/download/v1.0-b41/NigerStreets-v1.0-b41.apk"
-- Version: "1.0-b41"
+- URL: "https://github.com/kidasniger/NigerStreets/releases/download/v1.0-b42/NigerStreets-v1.0-b42.apk"
+- Version: "1.0-b42"
 - Architecture: "APK universel"
 - Taille: "103,1 Mo"
 
@@ -117,7 +117,7 @@ Jeu en monde ouvert à Zinder : explore la ville réelle à pied et en voiture, 
 - Démo: "https://kidasniger.github.io/NigerStreets/"
 - Site web: "https://kidasniger.github.io/NigerStreets/"
 - Documentation: "Non disponible"
-- Téléchargement: "https://github.com/kidasniger/NigerStreets/releases/download/v1.0-b41/NigerStreets-v1.0-b41.apk"
+- Téléchargement: "https://github.com/kidasniger/NigerStreets/releases/download/v1.0-b42/NigerStreets-v1.0-b42.apk"
 - YouTube: "Non disponible"
 - Vidéo de présentation: "https://raw.githubusercontent.com/kidasniger/NigerStreets/main/docs/videos/nigerstreets-presentation.mp4"
 - Vidéo gameplay: "https://raw.githubusercontent.com/kidasniger/NigerStreets/main/docs/videos/nigerstreets-gameplay.mp4"
@@ -180,9 +180,9 @@ https://raw.githubusercontent.com/kidasniger/NigerStreets/main/docs/images/cover
 
 Identifiant d'application Android : com.nigerstreets.game
 
-Dernière release Android vérifiée dans ce fichier : v1.0-b41
+Dernière release Android vérifiée dans ce fichier : v1.0-b42
 
-APK de production référencé : NigerStreets-v1.0-b41.apk (103,1 Mo)
+APK de production référencé : NigerStreets-v1.0-b42.apk (103,1 Mo)
 
 Icône de la fiche : docs/images/icon.png, créée à partir d'une capture du jeu (Grande Mosquée)
 
