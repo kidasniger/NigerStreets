@@ -6,8 +6,34 @@ extends Node3D
 
 const ROAD_WIDTHS: Array = [18.0, 16.0, 14.0, 12.0, 10.0, 8.0, 7.0, 6.0, 5.0, 4.0, 4.0, 2.0, 2.0, 2.0, 2.0]
 const PED_MODELS: Array = ["res://Rakia.fbx", "res://Sani.fbx", "res://issoufou.fbx", "res://luw_rigged_mixamo_compatible.fbx"]
-const WALK_ANIM: String = "res://assets/animations/Walking.fbx"
-const IDLE_ANIM: String = "res://assets/animations/Idle.fbx"
+const ANIM_DIR: String = "res://assets/animations/new/"
+## Animations Mixamo par genre de modèle (Rakia/Luw féminins, Sani/Issoufou masculins)
+const ANIM_SETS: Dictionary = {
+	"f": {
+		"walk": ANIM_DIR + "Walking female.fbx",
+		"text_walk": ANIM_DIR + "Texting And Walking female.fbx",
+		"idle": ANIM_DIR + "Happy Idle.fbx",
+		"talk": ANIM_DIR + "Talking female.fbx",
+		"phone": ANIM_DIR + "Talking On Phone female.fbx",
+		"look": ANIM_DIR + "Look Around female.fbx",
+		"argue": ANIM_DIR + "Standing Arguing female.fbx",
+		"sit": ANIM_DIR + "Sitting Idle female.fbx",
+		"wave": ANIM_DIR + "Waving one hand.fbx",
+	},
+	"m": {
+		"walk": "res://assets/animations/Walking.fbx",
+		"text_walk": "res://assets/animations/Walking.fbx",
+		"idle": "res://assets/animations/Idle.fbx",
+		"talk": ANIM_DIR + "Talking male.fbx",
+		"phone": ANIM_DIR + "Talking On A Cell Phone male.fbx",
+		"look": ANIM_DIR + "Looking Around male.fbx",
+		"argue": ANIM_DIR + "Talking Phone Pacing male.fbx",
+		"sit": ANIM_DIR + "Sitting Idle male.fbx",
+		"wave": ANIM_DIR + "Waving two hand.fbx",
+	},
+}
+const MODEL_GENDER: Array = ["f", "m", "m", "f"]  # Rakia, Sani, Issoufou, Luw
+const PAUSE_STATES: Array = ["talk", "phone", "look", "idle", "argue", "sit"]
 
 @export var pedestrian_count: int = 10
 @export var car_count: int = 6
@@ -21,15 +47,17 @@ var _rng := RandomNumberGenerator.new()
 var _roads: Array = []          # {pts: PackedVector2Array, width: float, cls: int}
 var _roads_center := Vector2(1e9, 1e9)
 var _agents: Array = []         # dictionnaires d'agents
-var _walk_clip: Animation
-var _idle_clip: Animation
+var _clips: Dictionary = {}  # chemin -> Animation source
 var _check_timer: float = 0.0
 
 func _ready() -> void:
 	_rng.randomize()
 	_player = get_parent().get_node_or_null("Player") as Node3D
-	_walk_clip = _load_clip(WALK_ANIM)
-	_idle_clip = _load_clip(IDLE_ANIM)
+	for gender in ANIM_SETS.keys():
+		for state in ANIM_SETS[gender].keys():
+			var path: String = ANIM_SETS[gender][state]
+			if not _clips.has(path):
+				_clips[path] = _load_clip(path)
 	_refresh_roads(true)
 	for i in range(pedestrian_count):
 		_spawn_pedestrian(i)
@@ -154,12 +182,19 @@ func _step_agent(agent: Dictionary, delta: float, pp: Vector2) -> void:
 	if agent.kind == "ped":
 		if float(agent.pause) > 0.0:
 			agent.pause = float(agent.pause) - delta
-			_set_ped_anim(agent, "idle")
+			if float(agent.pause) <= 0.0 and agent.has("stool"):
+				(agent.stool as Node3D).visible = false
 			return
-		if _rng.randf() < delta * 0.02:
-			agent.pause = _rng.randf_range(2.0, 6.0)
+		if _rng.randf() < delta * 0.025:
+			agent.pause = _rng.randf_range(4.0, 10.0)
+			var state: String = PAUSE_STATES[_rng.randi() % PAUSE_STATES.size()]
+			if pp.distance_to(agent.pos) < 14.0 and _rng.randf() < 0.4:
+				state = "wave"
+			if state == "sit" and agent.has("stool"):
+				(agent.stool as Node3D).visible = true
+			_set_ped_anim(agent, state)
 			return
-		_set_ped_anim(agent, "walk")
+		_set_ped_anim(agent, String(agent.get("walk_state", "walk")))
 	# cible : prochain point de la route, décalé sur sa voie
 	var target_index: int = int(agent.index) + (1 if int(agent.dir) == 1 else 0)
 	target_index = clampi(target_index, 0, pts.size() - 1)
@@ -246,15 +281,26 @@ func _spawn_pedestrian(i: int) -> void:
 		var player := AnimationPlayer.new()
 		node.add_child(player)
 		player.root_node = NodePath("..")
+		var gender: String = MODEL_GENDER[i % MODEL_GENDER.size()]
 		var library := AnimationLibrary.new()
-		if _walk_clip != null:
-			library.add_animation(&"walk", _retarget(_walk_clip, node, skeleton))
-		if _idle_clip != null:
-			library.add_animation(&"idle", _retarget(_idle_clip, node, skeleton))
+		for state in ANIM_SETS[gender].keys():
+			var clip: Animation = _clips.get(ANIM_SETS[gender][state])
+			if clip != null:
+				library.add_animation(StringName(state), _retarget(clip, node, skeleton))
 		player.add_animation_library(&"", library)
+		# tabouret pour l'animation assise, caché sauf pendant la pause assise
+		var stool := Node3D.new()
+		_box(stool, Vector3(0.42, 0.06, 0.42), Vector3(0, 0.45, 0.05), _mat(Color(0.45, 0.28, 0.14), 0.85))
+		for sx in [-0.17, 0.17]:
+			for sz in [-0.12, 0.22]:
+				_box(stool, Vector3(0.05, 0.45, 0.05), Vector3(sx, 0.22, sz), _mat(Color(0.35, 0.20, 0.10), 0.9))
+		stool.visible = false
+		node.add_child(stool)
 		var agent: Dictionary = _new_agent(node, "ped", _rng.randf_range(1.1, 1.7), 1.0 if _rng.randf() < 0.5 else -1.0)
 		agent.anim = player
-		_set_ped_anim(agent, "walk")
+		agent.stool = stool
+		agent.walk_state = "text_walk" if gender == "f" and _rng.randf() < 0.35 else "walk"
+		_set_ped_anim(agent, String(agent.walk_state))
 	else:
 		_new_agent(node, "ped", 1.3, 1.0)
 
@@ -265,7 +311,7 @@ func _set_ped_anim(agent: Dictionary, state: String) -> void:
 	var player: AnimationPlayer = agent.anim
 	if player.has_animation(state):
 		player.play(state, 0.25)
-		player.speed_scale = float(agent.speed) / 1.4 if state == "walk" else 1.0
+		player.speed_scale = float(agent.speed) / 1.4 if state in ["walk", "text_walk"] else 1.0
 
 func _load_clip(path: String) -> Animation:
 	var packed: PackedScene = load(path)
