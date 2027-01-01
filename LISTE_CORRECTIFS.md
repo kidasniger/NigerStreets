@@ -226,5 +226,5 @@ Tests sur Godot 4.7.2 exact (headless) :
 | ID | Amélioration | Fichier |
 |---|---|---|
 | X1 | **Piétons** : les 4 modèles du dépôt (Rakia, Sani, Issoufou, Luw) marchent le long des vraies rues OpenStreetMap autour du joueur, animation de marche Mixamo, pauses occasionnelles, recyclage à distance pour un coût constant sur mobile | scripts/life_system.gd |
-| X2 | **Circulation** : voitures (dont taxis orange et blanc) et motos avec conducteur casqué suivent les routes OSM dans leur voie, enchaînent les rues aux carrefours, ralentissent devant le joueur | scripts/life_system.gd |
+| X2 | **Circulation** : retirée à la demande de Kid ; voitures et motos reviendront avec de vrais modèles. En attendant, animations des piétons à télécharger depuis Mixamo | scripts/life_system.gd |
 | X3 | **Scénario abandonné** : autoloads StoryState, MissionManager et DialogueManager retirés ; l'histoire sera inventée quand le jeu sera prêt | project.godot |

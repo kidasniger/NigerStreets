@@ -1,6 +1,5 @@
 extends Node3D
-## Ville vivante : piétons (modèles Rakia, Sani, Issoufou, Luw) et circulation
-## (voitures, taxis, motos légers générés par le code) qui suivent les vraies
+## Ville vivante : piétons (modèles Rakia, Sani, Issoufou, Luw) qui suivent les vraies
 ## routes OpenStreetMap des tuiles r_X_Y.bin, autour du joueur.
 ## Les agents trop loin sont recyclés près du joueur : coût constant.
 ## Scénario abandonné : ce système remplace missions et dialogues.
@@ -34,10 +33,6 @@ func _ready() -> void:
 	_refresh_roads(true)
 	for i in range(pedestrian_count):
 		_spawn_pedestrian(i)
-	for i in range(car_count):
-		_spawn_vehicle(i, false)
-	for i in range(moto_count):
-		_spawn_vehicle(i, true)
 	print("Ville vivante : ", _agents.size(), " agents, ", _roads.size(), " routes chargées")
 
 # ------------------------------------------------------------------ routes
