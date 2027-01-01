@@ -1,37 +1,36 @@
 package com.godot.game;
 
-import android.app.PendingIntent;
-import android.content.BroadcastReceiver;
+import android.app.DownloadManager;
 import android.content.Context;
 import android.content.Intent;
-import android.content.IntentFilter;
-import android.content.pm.PackageInstaller;
+import android.database.Cursor;
 import android.net.Uri;
-import android.os.Build;
+import android.os.Environment;
 import android.provider.Settings;
+import android.util.Log;
+import androidx.core.content.FileProvider;
 import org.godotengine.godot.Godot;
 import org.godotengine.godot.plugin.GodotPlugin;
 import org.godotengine.godot.plugin.SignalInfo;
 import org.godotengine.godot.plugin.UsedByGodot;
-import android.util.Log;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Set;
 import java.io.File;
-import java.io.FileInputStream;
-import java.io.InputStream;
-import java.io.OutputStream;
+import java.util.HashSet;
+import java.util.Set;
 
 /**
- * Plugin Godot v2 « UpdateInstaller » : installe un APK déjà téléchargé dans le
- * stockage de l'application, sans navigateur, via PackageInstaller (API Android).
+ * Plugin Godot v2 « UpdateInstaller », même méthode que NigerStudy :
+ * 1) téléchargement par le DownloadManager d'Android (notification système
+ *    avec progression, continue même si le jeu passe en arrière-plan) ;
+ * 2) installation par l'écran système Android (ACTION_VIEW + FileProvider),
+ *    l'écran d'installation habituel que l'utilisateur connaît.
  * Exposé à GDScript sous le nom de singleton « UpdateInstaller ».
  */
 public class UpdateInstaller extends GodotPlugin {
 
     private static final String TAG = "UpdateInstaller";
     private final Godot godot;
-    private BroadcastReceiver statusReceiver;
+    private long downloadId = -1;
+    private File downloadFile;
 
     public UpdateInstaller(Godot godot) {
         super(godot);
@@ -43,11 +42,16 @@ public class UpdateInstaller extends GodotPlugin {
         return "UpdateInstaller";
     }
 
-    /** Signal vers GDScript : (statut PackageInstaller, message). -1 = confirmation
-     *  demandée à l'utilisateur, 0 = installé, > 0 = échec (voir PackageInstaller). */
+    /** Signaux vers GDScript :
+     *  download_progress(pourcent) pendant le téléchargement système ;
+     *  download_done(succès, chemin) à la fin ;
+     *  install_status(statut, message) : -1 = écran d'installation ouvert,
+     *  > 0 = échec (2 = autorisation manquante). */
     @Override
     public Set<SignalInfo> getPluginSignals() {
         Set<SignalInfo> signals = new HashSet<>();
+        signals.add(new SignalInfo("download_progress", Integer.class));
+        signals.add(new SignalInfo("download_done", Boolean.class, String.class));
         signals.add(new SignalInfo("install_status", Integer.class, String.class));
         return signals;
     }
@@ -76,8 +80,72 @@ public class UpdateInstaller extends GodotPlugin {
     }
 
     /**
-     * Lance l'installation de l'APK téléchargé (chemin absolu).
-     * La session PackageInstaller affiche la confirmation système Android.
+     * Télécharge l'APK avec le DownloadManager d'Android, comme NigerStudy :
+     * notification système visible, progression remontée à GDScript, puis
+     * signal download_done avec le chemin du fichier téléchargé.
+     */
+    @UsedByGodot
+    public boolean downloadApk(String url, String tag) {
+        Context ctx = godot.getActivity();
+        if (ctx == null || url == null || url.isEmpty()) return false;
+        try {
+            File dir = ctx.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
+            if (dir == null) return false;
+            downloadFile = new File(dir, "NigerStreets-" + tag + ".apk");
+            if (downloadFile.exists()) downloadFile.delete();
+            DownloadManager manager = ctx.getSystemService(DownloadManager.class);
+            DownloadManager.Request request = new DownloadManager.Request(Uri.parse(url))
+                .setTitle("Niger Streets " + tag)
+                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                .setDestinationInExternalFilesDir(ctx, Environment.DIRECTORY_DOWNLOADS, downloadFile.getName());
+            downloadId = manager.enqueue(request);
+            new Thread(() -> watchDownload(ctx.getApplicationContext())).start();
+            return true;
+        } catch (Exception e) {
+            Log.e(TAG, "downloadApk : " + e.getMessage());
+            return false;
+        }
+    }
+
+    private void watchDownload(Context appCtx) {
+        DownloadManager manager = appCtx.getSystemService(DownloadManager.class);
+        while (true) {
+            try {
+                Thread.sleep(400);
+            } catch (InterruptedException e) {
+                return;
+            }
+            try (Cursor q = manager.query(new DownloadManager.Query().setFilterById(downloadId))) {
+                if (q == null || !q.moveToFirst()) {
+                    emitSignal("download_done", false, "");
+                    return;
+                }
+                int status = q.getInt(q.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS));
+                if (status == DownloadManager.STATUS_SUCCESSFUL) {
+                    emitSignal("download_progress", 100);
+                    emitSignal("download_done", true, downloadFile.getAbsolutePath());
+                    return;
+                }
+                if (status == DownloadManager.STATUS_FAILED) {
+                    emitSignal("download_done", false, "");
+                    return;
+                }
+                long total = q.getLong(q.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES));
+                long done = q.getLong(q.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR));
+                if (total > 0) {
+                    emitSignal("download_progress", (int) (done * 100 / total));
+                }
+            } catch (Exception e) {
+                Log.e(TAG, "watchDownload : " + e.getMessage());
+                emitSignal("download_done", false, "");
+                return;
+            }
+        }
+    }
+
+    /**
+     * Ouvre l'écran d'installation système Android pour l'APK téléchargé,
+     * exactement comme NigerStudy (ACTION_VIEW + FileProvider).
      */
     @UsedByGodot
     public boolean installApk(String path) {
@@ -86,94 +154,29 @@ public class UpdateInstaller extends GodotPlugin {
         File f = new File(path);
         if (!f.exists() || f.length() < 1000000L) {
             Log.e(TAG, "APK introuvable ou trop petit : " + path);
+            emitSignal("install_status", 1, "APK introuvable : " + path);
             return false;
         }
-        // Copie de ~100 Mo dans la session : hors du thread Godot, sinon l'interface
-        // gèle et Android peut tuer l'application avant la confirmation.
-        new Thread(() -> installInBackground(ctx.getApplicationContext(), f)).start();
-        return true;
-    }
-
-    private void installInBackground(Context appCtx, File f) {
         try {
-            PackageInstaller installer = appCtx.getPackageManager().getPackageInstaller();
-            // Abandonne les sessions restées ouvertes (tentatives précédentes annulées),
-            // sinon Android peut refuser ou empiler les demandes de confirmation.
-            List<PackageInstaller.SessionInfo> mine = installer.getMySessions();
-            for (PackageInstaller.SessionInfo info : mine) {
-                try {
-                    installer.abandonSession(info.getSessionId());
-                } catch (Exception ignored) {
-                }
-            }
-            int sessionId = installer.createSession(
-                new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL));
-            PackageInstaller.Session session = installer.openSession(sessionId);
-            InputStream input = new FileInputStream(f);
-            OutputStream out = session.openWrite("update", 0, f.length());
-            byte[] buf = new byte[65536];
-            int n;
-            while ((n = input.read(buf)) > 0) {
-                out.write(buf, 0, n);
-            }
-            session.fsync(out);
-            out.close();
-            input.close();
-            // Android envoie l'état de l'installation à ce récepteur : quand il demande
-            // la confirmation de l'utilisateur, on ouvre la fenêtre système correspondante.
-            // Tous les statuts sont aussi remontés à GDScript (signal install_status),
-            // pour que les échecs ne soient plus silencieux.
-            final String action = appCtx.getPackageName() + ".UPDATE_INSTALL_STATUS";
-            statusReceiver = new BroadcastReceiver() {
-                @Override
-                public void onReceive(Context c, Intent intent) {
-                    int status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
-                    String message = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE);
-                    Log.i(TAG, "Statut installation : " + status + " " + message);
-                    if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
-                        Intent confirm;
-                        if (Build.VERSION.SDK_INT >= 33) {
-                            confirm = intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent.class);
-                        } else {
-                            confirm = intent.getParcelableExtra(Intent.EXTRA_INTENT);
-                        }
-                        if (confirm != null) {
-                            confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                            try {
-                                c.startActivity(confirm);
-                            } catch (Exception e) {
-                                Log.e(TAG, "Ouverture de la confirmation impossible", e);
-                            }
-                        }
-                        emitSignal("install_status", -1, message == null ? "" : message);
-                    } else {
-                        try {
-                            appCtx.unregisterReceiver(this);
-                        } catch (Exception ignored) {
-                        }
-                        emitSignal("install_status", status, message == null ? "" : message);
-                    }
-                }
-            };
-            IntentFilter filter = new IntentFilter(action);
-            if (Build.VERSION.SDK_INT >= 33) {
-                appCtx.registerReceiver(statusReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
+            Intent intent;
+            if (!ctx.getPackageManager().canRequestPackageInstalls()) {
+                intent = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.parse("package:" + ctx.getPackageName()));
+                emitSignal("install_status", 2, "Autorisation d'installer manquante");
             } else {
-                appCtx.registerReceiver(statusReceiver, filter);
+                Uri uri = FileProvider.getUriForFile(ctx, ctx.getPackageName() + ".files", f);
+                intent = new Intent(Intent.ACTION_VIEW)
+                    .setDataAndType(uri, "application/vnd.android.package-archive")
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                emitSignal("install_status", -1, "");
             }
-            Intent statusIntent = new Intent(action);
-            statusIntent.setPackage(appCtx.getPackageName());
-            int flags = PendingIntent.FLAG_UPDATE_CURRENT;
-            if (Build.VERSION.SDK_INT >= 31) {
-                flags |= PendingIntent.FLAG_MUTABLE;
-            }
-            PendingIntent pi = PendingIntent.getBroadcast(appCtx, sessionId, statusIntent, flags);
-            session.commit(pi.getIntentSender());
-            session.close();
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            ctx.startActivity(intent);
+            return true;
         } catch (Exception e) {
-            Log.e(TAG, "Installation impossible", e);
-            emitSignal("install_status", PackageInstaller.STATUS_FAILURE,
-                e.getMessage() == null ? e.toString() : e.getMessage());
+            Log.e(TAG, "installApk : " + e.getMessage());
+            emitSignal("install_status", 1, String.valueOf(e.getMessage()));
+            return false;
         }
     }
 }

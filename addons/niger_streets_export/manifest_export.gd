@@ -34,4 +34,8 @@ func _supports_platform(_platform) -> bool:
 	return true
 
 func _get_android_manifest_application_element_contents(_platform, _debug) -> String:
-	return "\n        <meta-data android:name=\"org.godotengine.plugin.v2.UpdateInstaller\" android:value=\"%s\" />\n" % _plugin_class()
+	# meta-data du plugin + FileProvider pour l'écran d'installation système
+	# (même méthode que NigerStudy : autorité « package.files », chemins dans
+	# res/xml/file_paths.xml écrit par scripts/setup_android_plugin.sh)
+	var pkg := _plugin_class().trim_suffix(".UpdateInstaller")
+	return "\n        <meta-data android:name=\"org.godotengine.plugin.v2.UpdateInstaller\" android:value=\"%s\" />\n        <provider android:name=\"androidx.core.content.FileProvider\" android:authorities=\"%s.files\" android:exported=\"false\" android:grantUriPermissions=\"true\">\n            <meta-data android:name=\"android.support.FILE_PROVIDER_PATHS\" android:resource=\"@xml/file_paths\" />\n        </provider>\n" % [_plugin_class(), pkg]

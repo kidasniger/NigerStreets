@@ -3,8 +3,8 @@ extends Node
 # Au lancement (après CHECK_DELAY), interroge la dernière release GitHub et compare
 # le numéro de build (bNN) avec la version installée (config/version, remplie par la CI).
 # Si une version plus récente existe : popup dorée, TÉLÉCHARGEMENT DANS L'APPLI
-# (HTTPRequest avec barre de progression) puis installation via le plugin Android
-# UpdateInstaller (PackageInstaller, aucune sortie de l'application).
+# par le DownloadManager d'Android (notification système, comme NigerStudy)
+# puis installation par l'écran système Android (plugin UpdateInstaller).
 # Repli navigateur si le plugin est absent (build sans gradle) ou si l'installation échoue.
 # Silencieux en cas d'absence de réseau, d'erreur API ou de version d'éditeur (sans bNN).
 
@@ -25,6 +25,7 @@ var _apk_size: int = 0
 var _already_downloaded: bool = false
 var _plugin_connected: bool = false
 var _dl_http: HTTPRequest = null
+var _downloaded_path: String = ""   # chemin de l'APK téléchargé par le DownloadManager
 var _msg: Label = null
 var _progress: Label = null
 var _buttons_box: HBoxContainer = null
@@ -194,6 +195,10 @@ func _get_installer_plugin() -> Object:
 		var plugin: Object = Engine.get_singleton("UpdateInstaller")
 		if not _plugin_connected and plugin.has_signal("install_status"):
 			plugin.install_status.connect(_on_install_status)
+			if plugin.has_signal("download_progress"):
+				plugin.download_progress.connect(_on_download_progress)
+			if plugin.has_signal("download_done"):
+				plugin.download_done.connect(_on_system_download_done)
 			_plugin_connected = true
 		return plugin
 	return null
@@ -371,7 +376,7 @@ func _install_downloaded() -> void:
 	_progress.text = "Préparation de l'installation…"
 	_progress.visible = true
 	_set_buttons([])
-	var abs_path: String = ProjectSettings.globalize_path(APK_SAVE_PATH)
+	var abs_path: String = _downloaded_path if not _downloaded_path.is_empty() else ProjectSettings.globalize_path(APK_SAVE_PATH)
 	if plugin.installApk(abs_path):
 		_progress.visible = false
 		_set_message("Android vous demande de confirmer l'installation de la version %s." % _tag)
@@ -388,7 +393,8 @@ func _install_downloaded() -> void:
 			["Plus tard", _close_popup],
 		])
 
-## Phase 1 : téléchargement de l'APK dans le stockage de l'appli, avec progression
+## Phase 1 : téléchargement de l'APK. Comme NigerStudy : DownloadManager
+## d'Android (notification système) si le plugin est là, sinon HTTPRequest.
 func _begin_download() -> void:
 	if _msg != null:
 		_msg.visible = false
@@ -396,6 +402,11 @@ func _begin_download() -> void:
 	_progress.text = "Téléchargement… 0 %"
 	_progress.visible = true
 	_set_buttons([])
+	var plugin := _get_installer_plugin()
+	if plugin != null and plugin.has_method("downloadApk"):
+		_set_message("Téléchargement par Android : vous pouvez suivre la progression dans la notification, même en quittant le jeu.")
+		if plugin.downloadApk(_apk_url, _tag):
+			return
 	_dl_http = HTTPRequest.new()
 	_dl_http.download_file = APK_SAVE_PATH
 	_dl_http.timeout = 600.0   # 43 Mo sur une connexion mobile lente
@@ -404,6 +415,21 @@ func _begin_download() -> void:
 	var headers: PackedStringArray = PackedStringArray(["User-Agent: NigerStreets-UpdateDownload"])
 	if _dl_http.request(_apk_url, headers) != OK:
 		_show_download_error()
+
+func _on_download_progress(percent: int) -> void:
+	if _progress != null:
+		_progress.text = "Téléchargement… %d %%" % percent
+		_progress.visible = true
+
+## Fin du téléchargement système (DownloadManager) : installation immédiate,
+## comme NigerStudy. L'APK reste dans le dossier Download de l'appli.
+func _on_system_download_done(success: bool, path: String) -> void:
+	if not success or path.is_empty():
+		_show_download_error()
+		return
+	_downloaded_path = path
+	_already_downloaded = true
+	_install_downloaded()
 
 func _on_download_completed(result: int, response_code: int, _headers: PackedStringArray, _body: PackedByteArray) -> void:
 	var size := 0
