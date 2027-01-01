@@ -50,8 +50,9 @@ else
 fi
 
 # 4) Chemins du FileProvider (téléchargements de mise à jour, comme NigerStudy)
-mkdir -p "$BUILD_DIR/src/main/res/xml"
-cat > "$BUILD_DIR/src/main/res/xml/file_paths.xml" <<'XML'
+for res_dir in "$BUILD_DIR/src/main/res" "$BUILD_DIR/src/release/res" "$BUILD_DIR/src/debug/res"; do
+mkdir -p "$res_dir/xml"
+cat > "$res_dir/xml/file_paths.xml" <<'XML'
 <?xml version="1.0" encoding="utf-8"?>
 <paths>
     <external-files-path name="downloads" path="Download/" />
@@ -59,5 +60,12 @@ cat > "$BUILD_DIR/src/main/res/xml/file_paths.xml" <<'XML'
     <cache-path name="cache" path="." />
 </paths>
 XML
+done
+
+# 5) FileProvider vit dans androidx.core : s'assurer qu'il est sur le classpath
+if ! grep -q 'androidx.core' "$APP_GRADLE"; then
+    sed -i 's/^dependencies {/dependencies {\n    implementation "androidx.core:core:1.13.1"/' "$APP_GRADLE"
+    echo "dépendance androidx.core ajoutée"
+fi
 
 echo "OK : plugin UpdateInstaller injecté ($PKG.UpdateInstaller)"
