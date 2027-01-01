@@ -1,6 +1,7 @@
 extends Control
 class_name MobileControls
-# Ch31 - Commandes tactiles avec bouton CAR
+# Commandes tactiles refondues : boutons verre dépoli, libellés français,
+# état enfoncé visible, vibration légère, zones tactiles élargies.
 
 var move_vector: Vector2 = Vector2.ZERO
 var run_held: bool = false
@@ -30,6 +31,7 @@ var _look_delta: Vector2 = Vector2.ZERO
 var _move_finger: int = -1
 var _look_finger: int = -1
 var _run_finger: int = -1
+var _pressed: Dictionary = {}   # nom du bouton -> index du doigt (état enfoncé)
 
 var _joy_radius: float = 92.0
 var _joy_home: Vector2 = Vector2.ZERO
@@ -76,13 +78,13 @@ func _update_layout() -> void:
         var margin: float = 36.0 * s
         var right_edge: float = w - inset_right - margin
         var bottom_edge: float = h - inset_bottom - margin
-        _joy_radius = 92.0 * s
-        _gas_r = 70.0 * s
-        _jump_r = 58.0 * s
-        _run_r = 46.0 * s
-        _cam_r = 36.0 * s
-        _horn_r = 50.0 * s
-        _enter_r = 40.0 * s
+        _joy_radius = 96.0 * s
+        _gas_r = 74.0 * s
+        _jump_r = 62.0 * s
+        _run_r = 50.0 * s
+        _cam_r = 40.0 * s
+        _horn_r = 52.0 * s
+        _enter_r = 46.0 * s
         _joy_home = Vector2(inset_left + margin + _joy_radius, bottom_edge - _joy_radius)
         _joy_center = _joy_home
         _gas_center = Vector2(right_edge - _gas_r, bottom_edge - _gas_r)
@@ -116,6 +118,20 @@ func _update_layout() -> void:
                 _tune_buttons.append({"label": labels[i], "door": i == 6, "delta": deltas[i], "center": Vector2(tx - float(i) * (tr * 2.0 + 6.0 * s), _cam_center.y), "r": tr})
         queue_redraw()
 
+const GOLD: Color = Color(1.0, 0.72, 0.20)
+
+## Bouton tactile « verre dépoli » : ombre, fond translucide, anneau, libellé.
+func _draw_button(center: Vector2, r: float, fill: Color, label: String, font_size: int, pressed: bool = false) -> void:
+        var s: float = _scale
+        var rr: float = r * (0.94 if pressed else 1.0)
+        draw_circle(center + Vector2(0.0, 3.0 * s), rr, Color(0.0, 0.0, 0.0, 0.35))
+        var col: Color = fill
+        col.a = 0.82 if pressed else 0.52
+        draw_circle(center, rr, col)
+        draw_arc(center, rr - 2.0 * s, 0.0, TAU, 48, GOLD if pressed else Color(1.0, 1.0, 1.0, 0.38), 3.0 * s, true)
+        draw_arc(center, rr - 7.0 * s, PI * 1.15, PI * 1.85, 24, Color(1.0, 1.0, 1.0, 0.20), 3.0 * s, true)
+        _draw_text_centered(center, label, font_size)
+
 func _draw() -> void:
         if vehicle_mode:
                 _draw_vehicle_controls()
@@ -124,43 +140,52 @@ func _draw() -> void:
         var moving: bool = _move_finger != -1
         var ring_center: Vector2 = _joy_center if moving else _joy_home
         var knob: Vector2 = ring_center + move_vector * _joy_radius
-        var idle_alpha: float = 1.0 if moving else 0.55
-        draw_circle(ring_center, _joy_radius, Color(0.08, 0.10, 0.14, 0.34 * idle_alpha))
-        draw_arc(ring_center, _joy_radius - 4.0 * s, 0.0, TAU, 48, Color(1.0, 1.0, 1.0, 0.25 * idle_alpha), 4.0 * s)
-        draw_circle(knob, 42.0 * s, Color(0.09, 0.12, 0.18, 0.62 * idle_alpha))
-        var run_alpha: float = 0.62 if run_held else 0.38
-        draw_circle(_run_center, _run_r, Color(0.10, 0.13, 0.18, run_alpha))
-        _draw_text_centered(_run_center, "RUN", int(20.0 * s))
-        draw_circle(_jump_center, _jump_r, Color(0.12, 0.15, 0.22, 0.48))
-        _draw_text_centered(_jump_center, "JUMP", int(20.0 * s))
-        draw_circle(_cam_center, _cam_r, Color(0.10, 0.13, 0.18, 0.42))
-        _draw_text_centered(_cam_center, "CAM", int(16.0 * s))
-        draw_circle(_enter_center, _enter_r, Color(0.15, 0.40, 0.15, 0.60))
-        _draw_text_centered(_enter_center, "CAR", int(18.0 * s))
+        var idle_alpha: float = 1.0 if moving else 0.62
+        # Joystick : base verre, flèches de direction, pommeau doré
+        draw_circle(ring_center + Vector2(0.0, 3.0 * s), _joy_radius, Color(0.0, 0.0, 0.0, 0.30 * idle_alpha))
+        draw_circle(ring_center, _joy_radius, Color(0.07, 0.09, 0.13, 0.42 * idle_alpha))
+        draw_arc(ring_center, _joy_radius - 3.0 * s, 0.0, TAU, 56, Color(1.0, 1.0, 1.0, 0.30 * idle_alpha), 3.5 * s, true)
+        for dir: Vector2 in [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT]:
+                var tip: Vector2 = ring_center + dir * (_joy_radius - 14.0 * s)
+                var side: Vector2 = Vector2(-dir.y, dir.x) * 8.0 * s
+                draw_colored_polygon(PackedVector2Array([tip, tip - dir * 13.0 * s + side, tip - dir * 13.0 * s - side]), Color(1.0, 1.0, 1.0, 0.35 * idle_alpha))
+        draw_circle(knob + Vector2(0.0, 2.0 * s), 44.0 * s, Color(0.0, 0.0, 0.0, 0.35))
+        draw_circle(knob, 44.0 * s, Color(0.10, 0.13, 0.19, 0.78 * idle_alpha))
+        draw_arc(knob, 41.0 * s, 0.0, TAU, 44, Color(GOLD.r, GOLD.g, GOLD.b, 0.75 * idle_alpha), 3.5 * s, true)
+        draw_circle(knob, 15.0 * s, Color(GOLD.r, GOLD.g, GOLD.b, 0.85 * idle_alpha))
+        _draw_button(_run_center, _run_r, Color(0.10, 0.22, 0.34), "COURIR", int(17.0 * s), run_held)
+        _draw_button(_jump_center, _jump_r, Color(0.16, 0.20, 0.34), "SAUTER", int(19.0 * s), _pressed.has("jump"))
+        _draw_button(_cam_center, _cam_r, Color(0.10, 0.13, 0.18), "CAM", int(16.0 * s), _pressed.has("cam"))
+        _draw_button(_enter_center, _enter_r, Color(0.10, 0.34, 0.16), "VOITURE", int(15.0 * s), _pressed.has("enter"))
 
 func _draw_vehicle_controls() -> void:
         var s: float = _scale
         var info: Dictionary = {
-                "left": ["<", 40, Color(0.10, 0.16, 0.26)],
-                "right": [">", 40, Color(0.10, 0.16, 0.26)],
-                "gas": ["GAS", 26, Color(0.10, 0.30, 0.12)],
-                "rev": ["REV", 17, Color(0.22, 0.18, 0.08)],
-                "brake": ["BRAKE", 15, Color(0.34, 0.10, 0.08)],
-                "horn": ["HORN", 15, Color(0.10, 0.20, 0.26)],
+                "gas": ["GAZ", 24, Color(0.08, 0.34, 0.14)],
+                "rev": ["RECUL", 16, Color(0.30, 0.22, 0.08)],
+                "brake": ["FREIN", 17, Color(0.42, 0.10, 0.08)],
+                "horn": ["KLAXON", 15, Color(0.10, 0.24, 0.34)],
         }
         var down: Array = _drive_fingers.values()
-        for key: String in info.keys():
+        # Direction : grandes flèches dessinées
+        for key: String in ["left", "right"]:
                 var c: Vector2 = _btn_centers[key]
                 var r: float = _btn_radii[key]
-                var col: Color = info[key][2]
-                col.a = 0.80 if down.has(key) else 0.50
-                draw_circle(c, r, col)
-                draw_arc(c, r - 3.0 * s, 0.0, TAU, 40, Color(1.0, 1.0, 1.0, 0.28), 3.0 * s)
-                _draw_text_centered(c, info[key][0], int(float(info[key][1]) * s))
-        draw_circle(_cam_center, _cam_r, Color(0.10, 0.13, 0.18, 0.42))
-        _draw_text_centered(_cam_center, "CAM", int(16.0 * s))
-        draw_circle(_enter_center, _enter_r, Color(0.15, 0.40, 0.15, 0.60))
-        _draw_text_centered(_enter_center, "EXIT", int(16.0 * s))
+                var pressed: bool = down.has(key)
+                _draw_button(c, r, Color(0.10, 0.18, 0.30), "", int(20.0 * s), pressed)
+                var dir: float = -1.0 if key == "left" else 1.0
+                var tip: Vector2 = c + Vector2(dir * 26.0 * s, 0.0)
+                draw_colored_polygon(PackedVector2Array([
+                        tip,
+                        c + Vector2(-dir * 16.0 * s, -24.0 * s),
+                        c + Vector2(-dir * 16.0 * s, 24.0 * s),
+                ]), Color(1.0, 1.0, 1.0, 0.95 if pressed else 0.80))
+        for key: String in info.keys():
+                var c2: Vector2 = _btn_centers[key]
+                var r2: float = _btn_radii[key]
+                _draw_button(c2, r2, info[key][2], info[key][0], int(float(info[key][1]) * s), down.has(key))
+        _draw_button(_cam_center, _cam_r, Color(0.10, 0.13, 0.18), "CAM", int(16.0 * s), _pressed.has("cam"))
+        _draw_button(_enter_center, _enter_r, Color(0.10, 0.34, 0.16), "SORTIR", int(15.0 * s), _pressed.has("enter"))
         if show_seat_tuning:
                 for b: Dictionary in _tune_buttons:
                         draw_circle(b["center"], b["r"], Color(0.35, 0.30, 0.05, 0.60))
@@ -189,15 +214,17 @@ func _input(event: InputEvent) -> void:
 
 func _handle_touch_down(position_touch: Vector2, finger: int) -> void:
         queue_redraw()   # tout appui peut changer l'affichage (joystick, bouton enfoncé)
-        var tolerance: float = 6.0 * _scale
+        var tolerance: float = 12.0 * _scale
         if vehicle_mode:
                 _handle_vehicle_touch_down(position_touch, finger, tolerance)
                 return
         if position_touch.distance_to(_jump_center) <= _jump_r + tolerance:
                 _jump_requested = true
+                _press("jump", finger)
                 return
         if position_touch.distance_to(_cam_center) <= _cam_r + tolerance:
                 _camera_toggle_requested = true
+                _press("cam", finger)
                 return
         if position_touch.distance_to(_run_center) <= _run_r + tolerance:
                 run_held = true
@@ -205,6 +232,7 @@ func _handle_touch_down(position_touch: Vector2, finger: int) -> void:
                 return
         if position_touch.distance_to(_enter_center) <= _enter_r + tolerance:
                 enter_exit_requested = true
+                _press("enter", finger)
                 return
         if position_touch.x < _move_zone_x and position_touch.y > size.y * 0.2 and _move_finger == -1:
                 _move_finger = finger
@@ -221,9 +249,11 @@ func _handle_touch_down(position_touch: Vector2, finger: int) -> void:
 func _handle_vehicle_touch_down(position_touch: Vector2, finger: int, tolerance: float) -> void:
         if position_touch.distance_to(_enter_center) <= _enter_r + tolerance:
                 enter_exit_requested = true
+                _press("enter", finger)
                 return
         if position_touch.distance_to(_cam_center) <= _cam_r + tolerance:
                 _camera_toggle_requested = true
+                _press("cam", finger)
                 return
         if show_seat_tuning:
                 for b: Dictionary in _tune_buttons:
@@ -235,6 +265,7 @@ func _handle_vehicle_touch_down(position_touch: Vector2, finger: int, tolerance:
         if not btn.is_empty():
                 _drive_fingers[finger] = btn
                 _recompute_drive_state()
+                _vibrate()
                 return
         if _look_finger == -1:
                 _look_finger = finger
@@ -264,7 +295,17 @@ func _recompute_drive_state() -> void:
         drive_brake = brake
         drive_horn = horn
 
+func _press(name: String, finger: int) -> void:
+        _pressed[name] = finger
+        _vibrate()
+        queue_redraw()
+
+func _vibrate() -> void:
+        if OS.has_feature("mobile"):
+                Input.vibrate_handheld(12)
+
 func _reset_all_inputs() -> void:
+        _pressed.clear()
         queue_redraw()
         _drive_fingers.clear()
         drive_steer = 0.0; drive_throttle = 0.0; drive_brake = false; drive_horn = false
@@ -294,6 +335,9 @@ func _handle_touch_drag(event: InputEventScreenDrag) -> void:
                 _look_delta += event.screen_relative
 
 func _handle_touch_up(finger: int) -> void:
+        for name: String in _pressed.keys():
+                if int(_pressed[name]) == finger:
+                        _pressed.erase(name)
         queue_redraw()
         if _drive_fingers.has(finger):
                 _drive_fingers.erase(finger)

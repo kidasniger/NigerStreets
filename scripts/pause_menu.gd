@@ -133,9 +133,17 @@ class PauseOverlay extends Control:
 	var parent_menu: PauseMenu
 
 	func _ready() -> void:
-		set_anchors_preset(Control.PRESET_FULL_RECT)
+		set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		size = get_viewport_rect().size   # enfant d'un CanvasLayer : taille explicite, sinon panneau collé en haut à gauche
+		get_tree().root.size_changed.connect(_on_viewport_resized)
 		mouse_filter = Control.MOUSE_FILTER_IGNORE   # le panneau GUI intercepte lui-même les appuis
 		rebuild()
+
+	func _on_viewport_resized() -> void:
+		size = get_viewport_rect().size
+		queue_redraw()
+		if parent_menu != null and parent_menu.open:
+			rebuild()
 
 	## Reconstruit le contenu selon l'état (fermé : bouton pause dessiné ; ouvert : panneau GUI)
 	func rebuild(fade: bool = false) -> void:
@@ -217,13 +225,14 @@ class PauseOverlay extends Control:
 	func _fill_main(panel: PanelContainer) -> void:
 		var vbox := VBoxContainer.new()
 		vbox.add_theme_constant_override("separation", 12)
-		vbox.custom_minimum_size = Vector2(440, 0)
+		vbox.custom_minimum_size = Vector2(460, 0)
 		panel.add_child(vbox)
-		vbox.add_child(_label("PAUSE", 30, GOLD, true))
-		vbox.add_child(_spacer(6))
-		var labels: Array[String] = ["Reprendre", "Réglages", "Menu principal", "Quitter l'application"]
+		vbox.add_child(_label("NIGER STREETS", 32, GOLD, true))
+		vbox.add_child(_label("Zinder — pause", 16, TEXT_DIM, true))
+		vbox.add_child(_spacer(8))
+		var labels: Array[String] = ["▶  Reprendre", "⚙  Réglages", "⌂  Menu principal", "✕  Quitter l'application"]
 		for i in labels.size():
-			var b := _button(labels[i], i == 0)
+			var b := _button(labels[i], i == 0, 58.0)
 			match i:
 				0: b.pressed.connect(parent_menu.toggle)
 				1: b.pressed.connect(parent_menu.open_settings)

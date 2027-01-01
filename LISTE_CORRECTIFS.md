@@ -211,3 +211,12 @@ Tests sur Godot 4.7.2 exact (headless) :
 | V7 | Boutiques de quartier partout, maisons Birni plus fréquentes autour de Birni | scripts/zinder_streamer.gd |
 | V8 | **Grande Mosquée** dédiée : banco massif, rangées de poutres toron, merlons, fenêtres en arc, grande porte en arc, 3 minarets effilés avec coiffe pyramidale, 5 dômes bas — style soudano-sahélien, toujours en détail complet | scripts/zinder_streamer.gd |
 | V9 | **Téléportation depuis la carte** : toucher un point ou un repère (ou menu « Lieux à visiter » : rond-point ELF, Grande Mosquée, Birni, Grand Marché, stade, aéroport), bouton « ⚡ Téléporter », arrivée dans la rue la plus proche du lieu, regard tourné vers lui ; fonctionne à pied et en voiture | scripts/carte_zinder.gd, scripts/hud.gd, scripts/player_controller.gd |
+
+## W — Mise à jour réparée, écrans et touches refondus
+
+| ID | Amélioration | Fichier |
+|---|---|---|
+| W1 | **Mise à jour** : l'APK téléchargé n'est plus supprimé à chaque vérification (c'était la cause du retéléchargement en boucle). Il est conservé avec ses métadonnées (tag + taille exacte) ; au lancement suivant, la popup propose « Installer la mise à jour » sans retélécharger. Suppression seulement quand la version est installée ou dépassée | scripts/update_checker.gd |
+| W2 | **Installation** : copie de l'APK dans la session PackageInstaller hors du thread du jeu (l'interface ne gèle plus), abandon des sessions restées ouvertes, et statuts d'installation remontés à l'écran (signal `install_status`) : échec, blocage ou annulation affichent la raison et un bouton « Réessayer l'installation » sans retélécharger | android_plugin/UpdateInstaller.java, scripts/update_checker.gd |
+| W3 | **Touches tactiles refondues** : boutons verre dépoli avec ombre et anneau doré à l'appui, libellés français (COURIR, SAUTER, VOITURE, GAZ, RECUL, FREIN, KLAXON, SORTIR), flèches de direction dessinées, joystick avec flèches et pommeau doré, zones tactiles élargies, vibration légère à l'appui | scripts/mobile_controls.gd |
+| W4 | **Écrans refondus** : écran titre avec nom du jeu, bouton « ▶ JOUER » doré et aide des contrôles ; menu pause titré avec boutons à pictogrammes ; HUD en pilules verre dépoli (messages, invites, FPS) et étiquette « CARTE » sous le radar | scripts/splash.gd, scripts/pause_menu.gd, scripts/hud.gd |

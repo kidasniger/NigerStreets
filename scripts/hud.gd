@@ -32,7 +32,7 @@ func _ready() -> void:
 
         # --- ÉTIQUETTE « CARTE » SOUS LE RADAR ---
         var map_hint := _make_label(14)
-        map_hint.text = ""
+        map_hint.text = "CARTE"
         map_hint.position = Vector2(left, 172.0)
         map_hint.custom_minimum_size = Vector2(160.0, 18.0)
         map_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -40,6 +40,7 @@ func _ready() -> void:
         
         # --- FPS ---
         _fps_label = _make_label(18)
+        _pill(_fps_label)
         _fps_label.position = Vector2(left + 170.0, 10.0)
         GameSettings.load_settings()
         _fps_label.visible = GameSettings.show_perf
@@ -47,17 +48,22 @@ func _ready() -> void:
         
         # --- MESSAGES ---
         _message = _make_label(40)
-        _message.set_anchors_preset(Control.PRESET_FULL_RECT)
+        _message.set_anchors_preset(Control.PRESET_CENTER)
+        _message.grow_horizontal = Control.GROW_DIRECTION_BOTH
+        _message.grow_vertical = Control.GROW_DIRECTION_BOTH
         _message.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
         _message.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+        _pill(_message, 18)
         _message.modulate.a = 0.0
         add_child(_message)
         
         # --- PROMPT (Entrer dans véhicule) ---
         _prompt_label = _make_label(26)
         _prompt_label.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+        _prompt_label.grow_horizontal = Control.GROW_DIRECTION_BOTH
         _prompt_label.grow_vertical = Control.GROW_DIRECTION_BEGIN
         _prompt_label.offset_bottom = -120.0
+        _pill(_prompt_label, 16)
         _prompt_label.visible = false
         add_child(_prompt_label)
         
@@ -115,6 +121,21 @@ func _player_map_pos() -> Vector2:
                 var g: Vector3 = (p as Node3D).global_position
                 return Vector2(g.x, g.z) + MAP_ORIGIN
         return MAP_ORIGIN
+
+## Fond « pilule » verre dépoli derrière un libellé du HUD.
+func _pill(label: Label, radius: int = 12) -> void:
+        var sb := StyleBoxFlat.new()
+        sb.bg_color = Color(0.05, 0.08, 0.12, 0.72)
+        sb.border_color = Color(1.0, 0.72, 0.20, 0.45)
+        sb.set_border_width_all(1)
+        sb.set_corner_radius_all(radius)
+        sb.content_margin_left = 16.0
+        sb.content_margin_right = 16.0
+        sb.content_margin_top = 8.0
+        sb.content_margin_bottom = 8.0
+        sb.shadow_color = Color(0, 0, 0, 0.45)
+        sb.shadow_size = 10
+        label.add_theme_stylebox_override("normal", sb)
 
 func _make_label(font_size: int) -> Label:
         var label: Label = Label.new()
