@@ -89,12 +89,25 @@ func _on_radar_input(event: InputEvent) -> void:
 func _open_carte() -> void:
         if _carte == null:
                 _carte = CarteZinder.new()
+                _carte.teleport_requested.connect(_on_teleport_requested)
                 add_child(_carte)
         _carte.set_player_world(_player_map_pos())
         _carte.open()
 
 ## Origine du jeu (rond-point ELF) dans le repère de la carte : m, x est, y sud
 const MAP_ORIGIN := Vector2(-278.26, -181.95)
+
+## Téléportation depuis la carte : coordonnées carte → coordonnées jeu,
+## arrivée dans la rue la plus proche, regard tourné vers le lieu visé.
+func _on_teleport_requested(destination: Vector2, target: Vector2, place_name: String) -> void:
+        var player: Node = get_parent()
+        if player == null or not player.has_method("teleport_to"):
+                return
+        var dest_game: Vector2 = destination - MAP_ORIGIN
+        var target_game: Vector2 = target - MAP_ORIGIN
+        var face: Vector2 = target_game - dest_game
+        player.teleport_to(Vector3(dest_game.x, 0.6, dest_game.y), face)
+        show_message("Téléportation : " + place_name, 2.5, 30)
 
 func _player_map_pos() -> Vector2:
         var p: Node = get_parent()

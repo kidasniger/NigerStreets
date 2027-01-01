@@ -250,6 +250,34 @@ func _initialize_character() -> void:
         if not animation_player.animation_finished.is_connected(_on_animation_finished):
                 animation_player.animation_finished.connect(_on_animation_finished)
 
+## Téléportation (depuis la carte) : à pied ou en voiture, vitesses remises à
+## zéro, regard tourné vers le lieu visé. Ignorée pendant une montée/descente.
+func teleport_to(pos: Vector3, face_dir: Vector2) -> void:
+        if vehicle_state == "entering" or vehicle_state == "exiting":
+                return
+        if face_dir.length() > 0.5:
+                var d: Vector2 = face_dir.normalized()
+                yaw = atan2(-d.x, -d.y)
+                facing_yaw = atan2(d.x, d.y)
+                _apply_facing()
+        if vehicle_state == "driving" and is_instance_valid(current_vehicle):
+                var v: GameVehicle = current_vehicle
+                if face_dir.length() > 0.5:
+                        var d2: Vector2 = face_dir.normalized()
+                        v.global_rotation = Vector3(0.0, atan2(d2.x, d2.y), 0.0)
+                v.global_position = Vector3(pos.x, 1.2, pos.z)
+                v.linear_velocity = Vector3.ZERO
+                v.angular_velocity = Vector3.ZERO
+                v.sleeping = false
+                global_position = _seat_world(v)
+        else:
+                global_position = Vector3(pos.x, 0.6, pos.z)
+        velocity = Vector3.ZERO
+        # Sol + tuiles de la destination tout de suite (sinon chute avant le refresh)
+        var streamer: Node = get_parent().get_node_or_null("ZinderStreamer") if get_parent() != null else null
+        if streamer != null and streamer.has_method("_refresh"):
+                streamer._refresh()
+
 func _physics_process(delta: float) -> void:
         var jump_pressed: bool = _jump_requested()
         if is_instance_valid(mobile_controls) and mobile_controls.consume_camera_toggle(): _set_first_person(not first_person)

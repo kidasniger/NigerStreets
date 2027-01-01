@@ -1,5 +1,9 @@
 extends CanvasLayer
 class_name CarteZinder
+
+## Émis quand le joueur appuie sur « Téléporter » : destination (snapée sur la
+## route la plus proche), lieu visé et son nom, en coordonnées carte (mètres).
+signal teleport_requested(destination: Vector2, target: Vector2, place_name: String)
 # Niger Streets — Carte complète de Zinder, ouverte en touchant le radar du HUD.
 # Carte VECTORIELLE hors connexion (OpenStreetMap, ODbL) :
 #  - assets/data/zinder_map.json      : routes (6565) + eau (616 lignes)
@@ -49,6 +53,7 @@ const VIEW_MIN_M := 40000.0       # largeur visible au dézoom maximal (m)
 ## b25 : N 13.85941 S 13.77407 E 9.03076 W 8.92090) puis convertis avec la
 ## formule ci-dessus. La mosquée retombe sur les coordonnées Wikidata exactes.
 const PINS: Array[Dictionary] = [
+	{"pos": Vector2(-278, -182), "nom": "Rond-point ELF"},
 	{"pos": Vector2(1423, 1251), "nom": "Grande Mosquée"},
 	{"pos": Vector2(1016, 1061), "nom": "Birni — vieille ville"},
 	{"pos": Vector2(-443, 431), "nom": "Zengou — Grand Marché"},
@@ -84,6 +89,14 @@ var _pinch_dist := -1.0
 var _pinch_mid := Vector2.ZERO
 var _mouse_drag := false
 var _touch_device := false
+var _selected_world := Vector2.ZERO
+var _selected_name := ""
+var _has_selection := false
+var _selection_label: Label = null
+var _teleport_btn: Button = null
+var _press_pos := Vector2.ZERO
+var _press_msec := 0
+var _press_valid := false
 
 static func is_open() -> bool:
 	return _instance != null and _instance._open
@@ -178,7 +191,7 @@ func _build_ui() -> void:
 	_map_area = Control.new()
 	_map_area.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_map_area.offset_top = 70.0
-	_map_area.offset_bottom = -64.0
+	_map_area.offset_bottom = -124.0
 	_map_area.offset_left = 10.0
 	_map_area.offset_right = -10.0
 	_map_area.clip_contents = true
@@ -190,17 +203,61 @@ func _build_ui() -> void:
 	_overlay = Control.new()
 	_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_overlay.offset_top = 70.0
-	_overlay.offset_bottom = -64.0
+	_overlay.offset_bottom = -124.0
 	_overlay.offset_left = 10.0
 	_overlay.offset_right = -10.0
 	_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_overlay.draw.connect(_draw_overlay)
 	_root.add_child(_overlay)
 
+	# --- Barre de téléportation : lieux connus, lieu sélectionné, bouton ---
+	var bar := HBoxContainer.new()
+	bar.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	bar.offset_left = 10.0
+	bar.offset_right = -10.0
+	bar.offset_top = -116.0
+	bar.offset_bottom = -58.0
+	bar.add_theme_constant_override("separation", 10)
+	_root.add_child(bar)
+
+	var places := OptionButton.new()
+	places.custom_minimum_size = Vector2(210, 52)
+	places.add_theme_font_size_override("font_size", 17)
+	places.add_item("Lieux à visiter…")
+	for pin in PINS:
+		places.add_item(str(pin["nom"]))
+	places.item_selected.connect(_on_place_selected)
+	bar.add_child(places)
+
+	_selection_label = Label.new()
+	_selection_label.text = "Touchez la carte ou choisissez un lieu, puis téléportez-vous."
+	_selection_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_selection_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_selection_label.add_theme_font_size_override("font_size", 17)
+	_selection_label.add_theme_color_override("font_color", Color.WHITE)
+	bar.add_child(_selection_label)
+
+	_teleport_btn = Button.new()
+	_teleport_btn.text = "⚡ Téléporter"
+	_teleport_btn.custom_minimum_size = Vector2(190, 52)
+	_teleport_btn.add_theme_font_size_override("font_size", 20)
+	_teleport_btn.disabled = true
+	var tsb := StyleBoxFlat.new()
+	tsb.bg_color = Color(0.72, 0.46, 0.06, 0.98)
+	tsb.border_color = GOLD
+	tsb.set_border_width_all(2)
+	tsb.set_corner_radius_all(10)
+	_teleport_btn.add_theme_stylebox_override("normal", tsb)
+	var tsb_hover := tsb.duplicate() as StyleBoxFlat
+	tsb_hover.bg_color = Color(0.88, 0.57, 0.08, 0.98)
+	_teleport_btn.add_theme_stylebox_override("hover", tsb_hover)
+	_teleport_btn.pressed.connect(_on_teleport_pressed)
+	bar.add_child(_teleport_btn)
+
 	var attrib := Label.new()
 	attrib.text = "Données cartographiques © contributeurs OpenStreetMap (ODbL)"
 	attrib.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	attrib.offset_bottom = -10.0
+	attrib.offset_bottom = -128.0
 	attrib.offset_right = -14.0
 	attrib.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	attrib.add_theme_font_size_override("font_size", 12)
@@ -418,15 +475,26 @@ func _on_map_input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
 		if event.pressed:
 			_touches[event.index] = event.position
+			if _touches.size() == 1:
+				_press_pos = event.position
+				_press_msec = Time.get_ticks_msec()
+				_press_valid = true
 			if _touches.size() >= 2:
 				_pinch_dist = -1.0   # (re)démarrage du pincement
+				_press_valid = false
 		else:
 			_touches.erase(event.index)
 			_pinch_dist = -1.0
 			_end_gesture_bake()   # doigt levé : fin de geste → re-cuisson au zoom final
+			if _press_valid and _touches.is_empty() and event.position.distance_to(_press_pos) < 12.0 \
+					and Time.get_ticks_msec() - _press_msec < 700:
+				_handle_tap(event.position)
+			_press_valid = false
 		return
 	if event is InputEventScreenDrag:
 		_touches[event.index] = event.position
+		if event.position.distance_to(_press_pos) > 12.0:
+			_press_valid = false
 		if _touches.size() >= 2:
 			var vals := _touches.values()
 			var mid: Vector2 = (vals[0] + vals[1]) * 0.5
@@ -447,11 +515,21 @@ func _on_map_input(event: InputEvent) -> void:
 			return   # sur écran tactile : souris émulée ignorée, roue acceptée
 		if event.button_index == MOUSE_BUTTON_LEFT:
 			_mouse_drag = event.pressed
+			if event.pressed:
+				_press_pos = event.position
+				_press_msec = Time.get_ticks_msec()
+				_press_valid = true
+			elif _press_valid and event.position.distance_to(_press_pos) < 8.0 \
+					and Time.get_ticks_msec() - _press_msec < 700:
+				_handle_tap(event.position)
+				_press_valid = false
 		elif event.pressed and event.button_index == MOUSE_BUTTON_WHEEL_UP:
 			_zoom_at(event.position, ZOOM_WHEEL_FACTOR)
 		elif event.pressed and event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
 			_zoom_at(event.position, 1.0 / ZOOM_WHEEL_FACTOR)
 	elif event is InputEventMouseMotion and _mouse_drag and not _touch_device:
+		if event.position.distance_to(_press_pos) > 8.0:
+			_press_valid = false
 		_pan(event.relative)
 
 # ------------------------------------------------------------------ calque haut
@@ -484,6 +562,19 @@ func _draw_overlay() -> void:
 		_overlay.draw_string_outline(font, Vector2(lx, ly), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, PIN_FONT_SIZE, 4, Color(0, 0, 0, 0.9))
 		_overlay.draw_string(font, Vector2(lx, ly), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, PIN_FONT_SIZE, Color.WHITE)
 
+	# lieu sélectionné : cible rouge/dorée + nom
+	if _has_selection:
+		var spos: Vector2 = (_selected_world - _cam) * _zoom + center
+		_overlay.draw_arc(spos, 16.0, 0.0, TAU, 40, GOLD, 3.5)
+		_overlay.draw_line(spos + Vector2(-24, 0), spos + Vector2(-9, 0), GOLD, 3.0)
+		_overlay.draw_line(spos + Vector2(9, 0), spos + Vector2(24, 0), GOLD, 3.0)
+		_overlay.draw_line(spos + Vector2(0, -24), spos + Vector2(0, -9), GOLD, 3.0)
+		_overlay.draw_line(spos + Vector2(0, 9), spos + Vector2(0, 24), GOLD, 3.0)
+		_overlay.draw_circle(spos, 4.0, Color(1.0, 0.32, 0.26))
+		var stw := font.get_string_size(_selected_name, HORIZONTAL_ALIGNMENT_LEFT, -1, PIN_FONT_SIZE).x
+		_overlay.draw_string_outline(font, spos + Vector2(-stw * 0.5, -30.0), _selected_name, HORIZONTAL_ALIGNMENT_LEFT, -1, PIN_FONT_SIZE, 4, Color(0, 0, 0, 0.9))
+		_overlay.draw_string(font, spos + Vector2(-stw * 0.5, -30.0), _selected_name, HORIZONTAL_ALIGNMENT_LEFT, -1, PIN_FONT_SIZE, GOLD)
+
 	# position du joueur : point doré + onde pulsée (monde → écran)
 	var ppos: Vector2 = (_player_world - _cam) * _zoom + center
 	var ring := 10.0 + _pulse * 18.0
@@ -497,3 +588,70 @@ func _draw_overlay() -> void:
 	_overlay.draw_line(npos, npos + Vector2(-6.0, -8.0), Color.WHITE, 3.0)
 	_overlay.draw_line(npos, npos + Vector2(6.0, -8.0), Color.WHITE, 3.0)
 	_overlay.draw_string(font, npos + Vector2(-6.0, 18.0), "N", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color.WHITE)
+
+
+# ------------------------------------------------------------------ téléportation
+
+func _select_place(world_pos: Vector2, place_name: String, center_on_it: bool = false) -> void:
+	_selected_world = world_pos
+	_selected_name = place_name
+	_has_selection = true
+	if _selection_label != null:
+		_selection_label.text = "Destination : " + place_name
+	if _teleport_btn != null:
+		_teleport_btn.disabled = false
+	if center_on_it:
+		_cam = world_pos
+		_zoom = clampf(maxf(_zoom, _map_area.size.x / 1100.0), _zoom_min, _zoom_max)
+		_apply_view()
+		_end_gesture_bake()
+	elif _overlay != null:
+		_overlay.queue_redraw()
+
+func _on_place_selected(index: int) -> void:
+	if index <= 0 or index > PINS.size():
+		return
+	var pin: Dictionary = PINS[index - 1]
+	_select_place(pin["pos"], str(pin["nom"]), true)
+
+## Appui bref sur la carte : sélectionne le repère touché, sinon le point touché.
+func _handle_tap(screen_pos: Vector2) -> void:
+	var center := _area_center()
+	for pin in PINS:
+		var pos: Vector2 = (pin["pos"] - _cam) * _zoom + center
+		if screen_pos.distance_to(pos) < 34.0:
+			_select_place(pin["pos"], str(pin["nom"]))
+			return
+	_select_place(_screen_to_world(screen_pos), "Point sélectionné")
+
+## Point de route le plus proche, pour arriver dans la rue et non dans un bâtiment.
+func _nearest_road_point(target: Vector2) -> Vector2:
+	var best := target
+	var best_dist := 260.0
+	for stroke in _strokes:
+		if int(stroke["cls"]) < 0:
+			continue
+		var pts: PackedVector2Array = stroke["pts"]
+		for i in range(pts.size() - 1):
+			var a: Vector2 = pts[i]
+			var b: Vector2 = pts[i + 1]
+			var ab: Vector2 = b - a
+			var len2: float = ab.length_squared()
+			if len2 < 0.001:
+				continue
+			var t: float = clampf((target - a).dot(ab) / len2, 0.0, 1.0)
+			var proj: Vector2 = a + ab * t
+			var d: float = proj.distance_to(target)
+			if d < best_dist:
+				best_dist = d
+				best = proj
+	return best
+
+func _on_teleport_pressed() -> void:
+	if not _has_selection:
+		return
+	var destination: Vector2 = _nearest_road_point(_selected_world)
+	var target: Vector2 = _selected_world
+	var place_name: String = _selected_name
+	close()
+	teleport_requested.emit(destination, target, place_name)
