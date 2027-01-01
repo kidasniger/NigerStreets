@@ -220,3 +220,11 @@ Tests sur Godot 4.7.2 exact (headless) :
 | W2 | **Installation** : copie de l'APK dans la session PackageInstaller hors du thread du jeu (l'interface ne gèle plus), abandon des sessions restées ouvertes, et statuts d'installation remontés à l'écran (signal `install_status`) : échec, blocage ou annulation affichent la raison et un bouton « Réessayer l'installation » sans retélécharger | android_plugin/UpdateInstaller.java, scripts/update_checker.gd |
 | W3 | **Touches tactiles refondues** : boutons verre dépoli avec ombre et anneau doré à l'appui, libellés français (COURIR, SAUTER, VOITURE, GAZ, RECUL, FREIN, KLAXON, SORTIR), flèches de direction dessinées, joystick avec flèches et pommeau doré, zones tactiles élargies, vibration légère à l'appui | scripts/mobile_controls.gd |
 | W4 | **Écrans refondus** : écran titre avec nom du jeu, bouton « ▶ JOUER » doré et aide des contrôles ; menu pause titré avec boutons à pictogrammes ; HUD en pilules verre dépoli (messages, invites, FPS) et étiquette « CARTE » sous le radar | scripts/splash.gd, scripts/pause_menu.gd, scripts/hud.gd |
+
+## X — Ville vivante, scénario abandonné
+
+| ID | Amélioration | Fichier |
+|---|---|---|
+| X1 | **Piétons** : les 4 modèles du dépôt (Rakia, Sani, Issoufou, Luw) marchent le long des vraies rues OpenStreetMap autour du joueur, animation de marche Mixamo, pauses occasionnelles, recyclage à distance pour un coût constant sur mobile | scripts/life_system.gd |
+| X2 | **Circulation** : voitures (dont taxis orange et blanc) et motos avec conducteur casqué suivent les routes OSM dans leur voie, enchaînent les rues aux carrefours, ralentissent devant le joueur | scripts/life_system.gd |
+| X3 | **Scénario abandonné** : autoloads StoryState, MissionManager et DialogueManager retirés ; l'histoire sera inventée quand le jeu sera prêt | project.godot |

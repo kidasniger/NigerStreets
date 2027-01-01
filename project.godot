@@ -27,9 +27,6 @@ config/icon="res://icon.png"
 [autoload]
 
 UpdateChecker="*res://scripts/update_checker.gd"
-StoryState="*res://scripts/story_state.gd"
-MissionManager="*res://scripts/mission_manager.gd"
-DialogueManager="*res://scripts/dialogue_manager.gd"
 
 [display]
 
