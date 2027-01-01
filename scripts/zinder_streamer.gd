@@ -22,10 +22,14 @@ const ROAD_WIDTHS: Array = [18.0, 16.0, 14.0, 12.0, 10.0, 8.0, 7.0, 6.0, 5.0, 4.
 @export var height_max: float = 7.5
 @export var ground_y: float = 0.0
 @export var seed_value: int = 4242
-## Maisons réalistes (portes, fenêtres, toits, boutiques) autour du rond-point ELF.
-## Au-delà de detail_radius, les bâtiments gardent le rendu simple pour les performances.
+## Maisons réalistes dans toute la ville, en niveaux de détail qui suivent le joueur :
+## détail complet près du joueur (et dans la zone ELF), toit + porte + fenêtres à
+## mi-distance, volumes aux couleurs réalistes au-delà, pour les performances.
 @export var realistic_houses: bool = true
-@export var detail_radius: float = 260.0
+@export var detail_radius: float = 260.0          # zone ELF toujours en détail complet
+@export var full_detail_radius: float = 190.0     # détail complet autour du joueur
+@export var medium_detail_radius: float = 340.0   # détail moyen autour du joueur
+@export var rebuild_move_threshold: float = 100.0 # déplacement avant re-détaillage des tuiles
 @export var max_jobs: int = 2
 @export var follow_ground: bool = true
 @export var build_roads: bool = true
@@ -47,6 +51,7 @@ class TileJob extends RefCounted:
     var walls := PackedVector3Array()
     var kept: int = 0
     var skipped: int = 0
+    var focus: Vector2 = Vector2.ZERO   # position du joueur au lancement du job (LOD)
 
 var _material: StandardMaterial3D
 var _palette: Array[Color] = [
@@ -58,6 +63,11 @@ const KIND_HOUSE: int = 0
 const KIND_SHOP: int = 1
 const KIND_BIRNI: int = 2
 const KIND_FLATS: int = 3
+const KIND_MOSQUE: int = 4
+## Grande Mosquée de Zinder (repère de la carte converti en coordonnées jeu).
+const MOSQUE_CENTER := Vector2(1699.0, 1431.0)
+## Centre de Birni, la vieille ville (maisons banco plus fréquentes autour).
+const BIRNI_CENTER := Vector2(1294.0, 1243.0)
 const HOUSE_WALLS: Array[Color] = [
     Color(0.58, 0.45, 0.30), Color(0.66, 0.55, 0.39), Color(0.55, 0.40, 0.26),
     Color(0.68, 0.60, 0.48), Color(0.62, 0.50, 0.40), Color(0.58, 0.52, 0.40),
@@ -78,6 +88,8 @@ var _tiles: Dictionary = {}     # Vector3i(x, y, genre) -> Node
 var _jobs: Dictionary = {}      # Vector3i -> TileJob
 var _missing: Dictionary = {}   # Vector3i -> true (pas de fichier ou tuile vide)
 var _queue: Array[Vector3i] = []
+var _rebuild_queue: Array[Vector3i] = []
+var _tile_focus: Dictionary = {}   # Vector3i -> Vector2, focus au moment de la construction
 var _timer: float = 0.0
 var _ground: Node3D = null
 
@@ -153,6 +165,25 @@ func _refresh() -> void:
         if old_d > unload_radius:
             (_tiles[old_key] as Node).queue_free()
             _tiles.erase(old_key)
+            _tile_focus.erase(old_key)
+
+    # Tuiles de bâtiments à re-détailler : le joueur s'est déplacé, le niveau de
+    # détail doit le suivre. L'ancienne tuile reste affichée jusqu'à remplacement.
+    _rebuild_queue.clear()
+    if realistic_houses:
+        var candidates: Array = []
+        for key: Vector3i in _tiles.keys():
+            if key.z != KIND_BUILDINGS or _jobs.has(key):
+                continue
+            var built_focus: Vector2 = _tile_focus.get(key, p)
+            if built_focus.distance_to(p) <= rebuild_move_threshold:
+                continue
+            var d: float = _dist_to_tile(p, Vector2i(key.x, key.y), tile_m)
+            if d <= medium_detail_radius + tile_m:
+                candidates.append([d, key])
+        candidates.sort_custom(_by_dist)
+        for c: Array in candidates:
+            _rebuild_queue.append(c[1])
 
     # tuiles à charger (bâtiments et routes), les plus proches d'abord
     var kinds: Array[int] = [KIND_BUILDINGS]
@@ -182,15 +213,25 @@ func _refresh() -> void:
 
 
 func _start_jobs() -> void:
+    while _jobs.size() < max_jobs and not _rebuild_queue.is_empty():
+        var rck: Vector3i = _rebuild_queue.pop_front()
+        if _jobs.has(rck) or not _tiles.has(rck):
+            continue
+        _launch_job(rck)
     while _jobs.size() < max_jobs and not _queue.is_empty():
         var ck: Vector3i = _queue.pop_front()
         if _tiles.has(ck) or _jobs.has(ck):
             continue
-        var job := TileJob.new()
-        job.kind = ck.z
-        job.key = Vector2i(ck.x, ck.y)
-        job.task_id = WorkerThreadPool.add_task(_build_job.bind(job))
-        _jobs[ck] = job
+        _launch_job(ck)
+
+
+func _launch_job(ck: Vector3i) -> void:
+    var job := TileJob.new()
+    job.kind = ck.z
+    job.key = Vector2i(ck.x, ck.y)
+    job.focus = _focus()
+    job.task_id = WorkerThreadPool.add_task(_build_job.bind(job))
+    _jobs[ck] = job
 
 
 ## Au plus une tuile terminée ajoutée à la scène par image
@@ -244,7 +285,10 @@ func _commit(job: TileJob) -> void:
         cs.shape = shape
         body.add_child(cs)
     add_child(body)
+    if _tiles.has(ck):
+        (_tiles[ck] as Node).queue_free()   # re-détaillage : remplace l'ancienne tuile
     _tiles[ck] = body
+    _tile_focus[ck] = job.focus
 
 
 # ------------------------------------------------------------------ thread de construction
@@ -285,8 +329,25 @@ func _build_buildings_job(job: TileJob) -> void:
         var style: Dictionary = {}
         var centroid: Vector2 = _centroid(poly)
         var area: float = absf(_signed_area(poly))
-        if realistic_houses and area >= 12.0 and centroid.length() <= detail_radius:
+        if realistic_houses and area >= 12.0:
+            # Style réaliste partout (hauteur + couleurs), détail selon la distance
+            # au joueur : 2 = complet, 1 = moyen, 0 = volume simple.
             style = _house_style(centroid, area)
+            var level: int = 0
+            if centroid.length() <= detail_radius or centroid.distance_to(job.focus) <= full_detail_radius:
+                level = 2
+            elif centroid.distance_to(job.focus) <= medium_detail_radius:
+                level = 1
+            if area > 1000.0 and centroid.distance_to(MOSQUE_CENTER) < 80.0:
+                # Grande Mosquée : architecture soudano-sahélienne dédiée, toujours détaillée.
+                style["kind"] = KIND_MOSQUE
+                style["height"] = 8.5
+                style["wall"] = Color(0.56, 0.39, 0.24)
+                style["accent"] = Color(0.08, 0.36, 0.26)
+                style["tin_roof"] = false
+                style["roof_color"] = Color(0.47, 0.32, 0.20)
+                level = 2
+            style["level"] = level
             h = float(style["height"])
             col = style["wall"]
         if _extrude(job, poly, h, col, style):
@@ -345,7 +406,9 @@ func _house_style(centroid: Vector2, area: float) -> Dictionary:
         kind = KIND_SHOP
     elif area >= 150.0 and roll < 0.40:
         kind = KIND_SHOP
-    elif area >= 35.0 and area <= 150.0 and roll < 0.72 and rng.randf() < 0.24:
+    elif area >= 70.0 and roll < 0.16:
+        kind = KIND_SHOP   # boutiques de quartier, partout dans la ville
+    elif area >= 35.0 and area <= 150.0 and roll < 0.72 and rng.randf() < (0.55 if centroid.distance_to(BIRNI_CENTER) < 750.0 else 0.24):
         kind = KIND_BIRNI
     elif area >= 85.0 and rng.randf() < 0.34:
         kind = KIND_FLATS
@@ -414,7 +477,7 @@ func _extrude(job: TileJob, poly: PackedVector2Array, h: float, col: Color, styl
     if tris.is_empty():
         return false
 
-    var detailed: bool = not style.is_empty()
+    var detailed: bool = not style.is_empty() and int(style.get("level", 2)) > 0
     var top: float = ground_y + h
     var roof_col: Color = style["roof_color"] if detailed else col.darkened(0.15)
     # Toit en tôle : plateau rentré vers le centre + pans inclinés tout autour.
@@ -576,7 +639,7 @@ func _box_wall(job: TileJob, p1: Vector2, u: Vector2, n2: Vector2, center_s: flo
 
 
 func _add_window(job: TileJob, p1: Vector2, u: Vector2, n2: Vector2, s: float, y_center: float,
-        kind: int, accent: Color, rng: RandomNumberGenerator) -> void:
+        kind: int, accent: Color, rng: RandomNumberGenerator, full_detail: bool = true) -> void:
     var birni: bool = kind == KIND_BIRNI
     var w: float = 0.58 if birni else 0.92
     var hh: float = 0.88 if birni else 1.18
@@ -591,7 +654,7 @@ func _add_window(job: TileJob, p1: Vector2, u: Vector2, n2: Vector2, s: float, y
     _wall_quad(job, p1, u, n2, s, w + 0.24, y_center - hh * 0.5 - 0.09, y_center - hh * 0.5, 0.075, Color(0.55, 0.51, 0.45))
     if birni:
         _wall_quad(job, p1, u, n2, s, w + 0.32, y_center + hh * 0.5, y_center + hh * 0.5 + 0.15, 0.06, Color(0.34, 0.22, 0.13))
-    elif rng.randf() < 0.52:
+    elif full_detail and rng.randf() < 0.52:
         # Volets métalliques colorés, ouverts contre le mur.
         var shutter: Color = accent.darkened(rng.randf_range(0.0, 0.18))
         _wall_quad(job, p1, u, n2, s - w * 0.5 - 0.19, 0.34, y_center - hh * 0.5, y_center + hh * 0.5, 0.045, shutter)
@@ -599,7 +662,7 @@ func _add_window(job: TileJob, p1: Vector2, u: Vector2, n2: Vector2, s: float, y
 
 
 func _add_shopfront(job: TileJob, p1: Vector2, u: Vector2, n2: Vector2, center_s: float, width: float,
-        h: float, accent: Color, rng: RandomNumberGenerator) -> void:
+        h: float, accent: Color, rng: RandomNumberGenerator, level: int = 2) -> void:
     var top: float = ground_y + h
     # Rideau métallique avec lamelles.
     _wall_quad(job, p1, u, n2, center_s, width, ground_y + 0.12, ground_y + 2.65, 0.045, Color(0.40, 0.44, 0.47))
@@ -610,7 +673,7 @@ func _add_shopfront(job: TileJob, p1: Vector2, u: Vector2, n2: Vector2, center_s
     _wall_quad(job, p1, u, n2, center_s - width * 0.5, 0.10, ground_y + 0.10, ground_y + 2.72, 0.07, accent.darkened(0.15))
     _wall_quad(job, p1, u, n2, center_s + width * 0.5, 0.10, ground_y + 0.10, ground_y + 2.72, 0.07, accent.darkened(0.15))
     # Enseigne peinte (bandes blanches abstraites en guise de lettrage).
-    var sign_y1: float = minf(top - 0.18, ground_y + 3.42)
+    var sign_y1: float = minf(top - 0.18, ground_y + 3.42) if level >= 2 else ground_y
     var sign_y0: float = sign_y1 - 0.56
     if sign_y0 > ground_y + 2.78:
         _wall_quad(job, p1, u, n2, center_s, width + 0.50, sign_y0, sign_y1, 0.06, accent)
@@ -620,6 +683,8 @@ func _add_shopfront(job: TileJob, p1: Vector2, u: Vector2, n2: Vector2, center_s
             _wall_quad(job, p1, u, n2, letter_s + letter_w * 0.5, letter_w,
                     sign_y0 + 0.17, sign_y1 - 0.17, 0.08, Color(0.84, 0.82, 0.75))
             letter_s += letter_w + rng.randf_range(0.10, 0.24)
+    if level < 2:
+        return   # niveau moyen : rideau métallique seul, sans enseigne ni auvent
     # Auvent rayé incliné + poteaux.
     var awning_w: float = width + 0.70
     var segments: int = 6
@@ -644,6 +709,10 @@ func _add_house_details(job: TileJob, pts: PackedVector2Array, h: float, col: Co
         style: Dictionary, tin_roof: bool) -> void:
     var rng: RandomNumberGenerator = style["rng"]
     var kind: int = int(style["kind"])
+    var level: int = int(style.get("level", 2))
+    if kind == KIND_MOSQUE:
+        _add_mosque_details(job, pts, h, col, style)
+        return
     var accent: Color = style["accent"]
     var roof_color: Color = style["roof_color"]
     var centroid: Vector2 = style["centroid"]
@@ -673,7 +742,7 @@ func _add_house_details(job: TileJob, pts: PackedVector2Array, h: float, col: Co
         var n2 := Vector2(u.y, -u.x)
 
         # Traces d'usure discrètes sur les murs.
-        if edge_len > 4.0:
+        if level >= 2 and edge_len > 4.0:
             for patch in range(rng.randi_range(0, 2)):
                 var patch_w: float = rng.randf_range(0.6, 1.8)
                 var patch_s: float = rng.randf_range(patch_w * 0.5 + 0.2, edge_len - patch_w * 0.5 - 0.2)
@@ -700,17 +769,17 @@ func _add_house_details(job: TileJob, pts: PackedVector2Array, h: float, col: Co
                         continue
                     if is_shop and absf(s - shop_center) < shop_width * 0.5 + 0.65:
                         continue
-                _add_window(job, p1, u, n2, s, rows[row], kind, accent, rng)
+                _add_window(job, p1, u, n2, s, rows[row], kind, accent, rng, level >= 2)
 
         # Poutres toron saillantes des maisons Birni, sur la façade.
-        if kind == KIND_BIRNI and i == front:
+        if level >= 2 and kind == KIND_BIRNI and i == front:
             var beam_s: float = 0.8
             while beam_s < edge_len - 0.6:
                 _box_wall(job, p1, u, n2, beam_s, 0.15, 0.0, 0.52, top - 0.58, top - 0.40, Color(0.34, 0.22, 0.13))
                 beam_s += 1.15
 
         # Climatiseur mural occasionnel (boutiques et immeubles).
-        if (kind == KIND_SHOP or kind == KIND_FLATS) and edge_len > 5.0 and rng.randf() < 0.28:
+        if level >= 2 and (kind == KIND_SHOP or kind == KIND_FLATS) and edge_len > 5.0 and rng.randf() < 0.28:
             var ac_s: float = rng.randf_range(1.2, edge_len - 1.2)
             var ac_y: float = ground_y + (4.15 if h > 5.2 else 2.85)
             _box_wall(job, p1, u, n2, ac_s, 0.85, 0.0, 0.38, ac_y, ac_y + 0.62, Color(0.58, 0.60, 0.60))
@@ -741,10 +810,10 @@ func _add_house_details(job: TileJob, pts: PackedVector2Array, h: float, col: Co
     _box_wall(job, fp1, fu, fn2, door_s, door_w + 0.55, 0.0, 0.58, ground_y, ground_y + 0.13, Color(0.50, 0.46, 0.40))
 
     if is_shop:
-        _add_shopfront(job, fp1, fu, fn2, shop_center, shop_width, h, accent, rng)
+        _add_shopfront(job, fp1, fu, fn2, shop_center, shop_width, h, accent, rng, level)
 
     # Réservoir d'eau / blocs de climatisation sur le toit des emprises convexes.
-    if _is_convex(pts):
+    if level >= 2 and _is_convex(pts):
         var roof_y: float = top + (0.80 if tin_roof else 0.02)
         if rng.randf() < 0.34:
             var tank_col: Color = Color(0.10, 0.10, 0.11) if rng.randf() < 0.6 else Color(0.14, 0.32, 0.62)
@@ -755,6 +824,155 @@ func _add_house_details(job: TileJob, pts: PackedVector2Array, h: float, col: Co
                     roof_y, roof_y + 0.62, Color(0.56, 0.58, 0.58))
             _box_wall(job, centroid, Vector2.RIGHT, Vector2.DOWN, 0.8, 0.95, -0.35, 0.35,
                     roof_y, roof_y + 0.62, Color(0.52, 0.54, 0.54))
+
+
+## Volume effilé (minaret) : base large, sommet plus étroit, axes u / n2.
+func _tapered_box(job: TileJob, center: Vector2, u: Vector2, n2: Vector2,
+        base_half: Vector2, top_half: Vector2, y0: float, y1: float, col: Color) -> void:
+    var signs: Array[Vector2] = [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]
+    var bottom: Array[Vector3] = []
+    var top_pts: Array[Vector3] = []
+    for sg in signs:
+        var bp: Vector2 = center + u * (sg.x * base_half.x) + n2 * (sg.y * base_half.y)
+        var tp: Vector2 = center + u * (sg.x * top_half.x) + n2 * (sg.y * top_half.y)
+        bottom.append(Vector3(bp.x, y0, bp.y))
+        top_pts.append(Vector3(tp.x, y1, tp.y))
+    for i in range(4):
+        var j: int = (i + 1) % 4
+        # normale sortante approchée de la face
+        var mid: Vector2 = (Vector2(bottom[i].x, bottom[i].z) + Vector2(bottom[j].x, bottom[j].z)) * 0.5
+        var out2: Vector2 = (mid - center).normalized()
+        _quad3(job, bottom[i], bottom[j], top_pts[j], top_pts[i],
+                Vector3(out2.x, 0.25, out2.y).normalized(), col.darkened(0.05 * float(i % 2)))
+    _quad3(job, top_pts[0], top_pts[1], top_pts[2], top_pts[3], Vector3.UP, col.lightened(0.08))
+
+
+## Dôme bas approché par anneaux (toit de la mosquée).
+func _dome(job: TileJob, center: Vector2, radius: float, y_base: float, col: Color) -> void:
+    var segments: int = 14
+    var rings: int = 4
+    var prev: Array[Vector3] = []
+    for r in range(rings + 1):
+        var t: float = float(r) / float(rings)
+        var ang: float = t * PI * 0.5
+        var rr: float = radius * cos(ang)
+        var y: float = y_base + radius * 0.62 * sin(ang)
+        var ring: Array[Vector3] = []
+        for i in range(segments):
+            var a: float = TAU * float(i) / float(segments)
+            ring.append(Vector3(center.x + cos(a) * rr, y, center.y + sin(a) * rr))
+        if r > 0:
+            for i in range(segments):
+                var j: int = (i + 1) % segments
+                var out2 := Vector2(cos(TAU * float(i) / float(segments)), sin(TAU * float(i) / float(segments)))
+                _quad3(job, prev[i], prev[j], ring[j], ring[i],
+                        Vector3(out2.x, 0.7, out2.y).normalized(), col)
+        prev = ring
+
+
+## Fenêtre en arc étroite, typique de l'architecture soudano-sahélienne.
+func _arched_window(job: TileJob, p1: Vector2, u: Vector2, n2: Vector2, s: float,
+        y0: float, width: float, height: float, frame_col: Color) -> void:
+    _wall_quad(job, p1, u, n2, s, width + 0.22, y0 - 0.08, y0 + height + 0.10, 0.04, frame_col)
+    _wall_quad(job, p1, u, n2, s, width, y0, y0 + height - width * 0.5, 0.06, Color(0.07, 0.09, 0.10))
+    _wall_quad(job, p1, u, n2, s, width * 0.72, y0 + height - width * 0.5, y0 + height - width * 0.18, 0.06, Color(0.07, 0.09, 0.10))
+    _wall_quad(job, p1, u, n2, s, width * 0.38, y0 + height - width * 0.18, y0 + height, 0.06, Color(0.07, 0.09, 0.10))
+
+
+## Grande Mosquée de Zinder : banco massif, poutres toron, merlons, fenêtres en
+## arc, minarets effilés aux angles et dômes bas, dans le style soudano-sahélien.
+func _add_mosque_details(job: TileJob, pts: PackedVector2Array, h: float, col: Color, style: Dictionary) -> void:
+    var centroid: Vector2 = style["centroid"]
+    var accent: Color = style["accent"]
+    var top: float = ground_y + h
+    var n: int = pts.size()
+    var wood := Color(0.30, 0.19, 0.11)
+    var front: int = _front_edge(pts, centroid)
+
+    for i in range(n):
+        var p1: Vector2 = pts[i]
+        var p2: Vector2 = pts[(i + 1) % n]
+        var d: Vector2 = p2 - p1
+        var edge_len: float = d.length()
+        if edge_len < 2.0:
+            continue
+        var u: Vector2 = d / edge_len
+        var n2 := Vector2(u.y, -u.x)
+        # Rangées de poutres toron saillantes.
+        for beam_y in [ground_y + 3.0, ground_y + 5.6, top - 0.7]:
+            var beam_s: float = 1.4
+            while beam_s < edge_len - 1.0:
+                _box_wall(job, p1, u, n2, beam_s, 0.18, 0.0, 0.75, beam_y, beam_y + 0.20, wood)
+                beam_s += 2.3
+        # Fenêtres en arc réparties sur chaque façade.
+        var count: int = maxi(int(edge_len / 6.5), 1)
+        for w_i in range(count):
+            var s: float = edge_len * (float(w_i) + 0.5) / float(count)
+            if i == front and absf(s - edge_len * 0.5) < 3.4:
+                continue   # place de la grande porte
+            _arched_window(job, p1, u, n2, s, ground_y + 2.1, 0.85, 3.1, col.lightened(0.16))
+            _arched_window(job, p1, u, n2, s, ground_y + 6.0, 0.62, 1.5, col.lightened(0.16))
+        # Muret de toit + merlons.
+        _wall_quad(job, p1, u, n2, edge_len * 0.5, edge_len, top, top + 0.45, 0.03, col.lightened(0.06))
+        var merlon_s: float = 1.0
+        while merlon_s < edge_len - 0.6:
+            _box_wall(job, p1, u, n2, merlon_s, 0.55, -0.10, 0.16, top + 0.45, top + 1.05, col.lightened(0.10))
+            merlon_s += 2.0
+
+    # Grande porte en arc, double battant vert sombre.
+    var fp1: Vector2 = pts[front]
+    var fp2: Vector2 = pts[(front + 1) % n]
+    var front_len: float = fp1.distance_to(fp2)
+    var fu: Vector2 = (fp2 - fp1) / maxf(front_len, 0.001)
+    var fn2 := Vector2(fu.y, -fu.x)
+    var door_s: float = front_len * 0.5
+    _wall_quad(job, fp1, fu, fn2, door_s, 3.5, ground_y, ground_y + 4.6, 0.045, col.lightened(0.18))
+    _wall_quad(job, fp1, fu, fn2, door_s, 2.9, ground_y, ground_y + 3.9, 0.07, accent.darkened(0.25))
+    _wall_quad(job, fp1, fu, fn2, door_s, 2.1, ground_y + 3.9, ground_y + 4.35, 0.07, accent.darkened(0.25))
+    _wall_quad(job, fp1, fu, fn2, door_s, 0.08, ground_y + 0.1, ground_y + 3.8, 0.10, accent.darkened(0.5))
+    _box_wall(job, fp1, fu, fn2, door_s, 4.2, 0.0, 1.1, ground_y, ground_y + 0.16, Color(0.52, 0.44, 0.34))
+
+    # Axes locaux du bâtiment (plus grand côté) pour dômes et minarets.
+    var axis_u: Vector2 = fu
+    var axis_n: Vector2 = fn2
+    # Quatre dômes bas + un dôme central.
+    for off in [Vector2(-15, -10), Vector2(15, -10), Vector2(-15, 10), Vector2(15, 10)]:
+        var c: Vector2 = centroid + axis_u * off.x + axis_n * off.y
+        _dome(job, c, 5.2, top + 0.05, col.lightened(0.05))
+    _dome(job, centroid, 7.0, top + 0.05, col.lightened(0.09))
+
+    # Trois minarets effilés aux angles, avec toron, ouvertures et coiffe pyramidale.
+    var tower_heights: Array[float] = [16.5, 14.5, 15.5]
+    var tower_idx: int = 0
+    for corner_i in [0, 1, 3]:
+        if corner_i >= n:
+            continue
+        var corner: Vector2 = pts[corner_i]
+        var center: Vector2 = corner + (centroid - corner).normalized() * 2.6
+        var tower_top: float = ground_y + tower_heights[tower_idx]
+        tower_idx += 1
+        _tapered_box(job, center, axis_u, axis_n, Vector2(2.3, 2.3), Vector2(1.45, 1.45),
+                ground_y, tower_top, col)
+        # Anneaux de toron sur le minaret.
+        var ring_y: float = ground_y + 4.0
+        while ring_y < tower_top - 1.2:
+            var half: float = lerpf(2.3, 1.45, (ring_y - ground_y) / (tower_top - ground_y))
+            for side in [axis_n, -axis_n, axis_u, -axis_u]:
+                var side_u: Vector2 = Vector2(-side.y, side.x)
+                var base: Vector2 = center + side * half - side_u * half
+                var beam_s: float = 0.7
+                while beam_s < half * 2.0 - 0.4:
+                    _box_wall(job, base, side_u, side, beam_s, 0.15, 0.0, 0.62, ring_y, ring_y + 0.17, wood)
+                    beam_s += 1.15
+            ring_y += 3.4
+        # Petites ouvertures en arc vers le haut, sur la face avant.
+        _arched_window(job, center - axis_u * 1.6 + axis_n * 1.62, axis_u, axis_n, 1.6,
+                tower_top - 3.4, 0.55, 1.5, col.lightened(0.16))
+        # Coiffe pyramidale + épi.
+        _tapered_box(job, center, axis_u, axis_n, Vector2(1.55, 1.55), Vector2(0.18, 0.18),
+                tower_top, tower_top + 2.4, col.darkened(0.10))
+        _box_wall(job, center, axis_u, axis_n, 0.0, 0.16, -0.08, 0.08,
+                tower_top + 2.4, tower_top + 3.3, accent)
 
 
 # ------------------------------------------------------------------ routes (thread)
