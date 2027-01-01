@@ -11,6 +11,7 @@ extends Node
 const API_URL: String = "https://api.github.com/repos/kidasniger/NigerStreets/releases/latest"
 const CHECK_DELAY: float = 4.0
 const APK_SAVE_PATH: String = "user://update.apk"
+const APK_META_PATH: String = "user://update.json"   # {tag, size, url} de l'APK téléchargé
 const APK_MIN_SIZE: int = 1048576   # un vrai APK fait ~43 Mo ; en dessous : téléchargement tronqué
 
 ## true tant qu'une popup de mise à jour est affichée (le splash ne doit pas démarrer le jeu)
@@ -20,6 +21,9 @@ var _http: HTTPRequest = null
 var _popup_layer: CanvasLayer = null
 var _apk_url: String = ""
 var _tag: String = ""
+var _apk_size: int = 0
+var _already_downloaded: bool = false
+var _plugin_connected: bool = false
 var _dl_http: HTTPRequest = null
 var _msg: Label = null
 var _progress: Label = null
@@ -59,10 +63,8 @@ func check_manual(on_done: Callable) -> void:
 	_check()
 
 func _check() -> void:
-	# Comme MusicPro : le fichier APK d'une installation précédente est supprimé
-	# (cleanup) avant chaque vérification/téléchargement pour libérer le stockage.
-	_delete_old_apk()
 	var local_build: int = _build_number(str(ProjectSettings.get_setting("application/config/version", "1.0")))
+	_cleanup_obsolete_apk(local_build)
 	if local_build <= 0:
 		_finish_manual("Vérification impossible : numéro de build inconnu (éditeur).")
 		return   # version d'éditeur sans numéro de build : rien à vérifier
@@ -78,23 +80,69 @@ func _check() -> void:
 		_finish_manual("Vérification impossible : connexion Internet requise.")
 		_cleanup()
 
-## Supprime l'APK téléchargé par une installation précédente (file dans user://)
+## Supprime l'APK téléchargé et ses métadonnées.
 func _delete_old_apk() -> void:
 	var dir := DirAccess.open("user://")
 	if dir == null:
 		return
 	if dir.file_exists("update.apk"):
 		dir.remove("update.apk")
+	if dir.file_exists("update.json"):
+		dir.remove("update.json")
 	if dir.dir_exists("updates"):
 		for f in DirAccess.get_files_at("user://updates"):
 			dir.remove("updates/" + f)
 		dir.remove("updates")
+
+## Métadonnées de l'APK déjà téléchargé ({} si aucune).
+func _read_apk_meta() -> Dictionary:
+	if not FileAccess.file_exists(APK_META_PATH):
+		return {}
+	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(APK_META_PATH))
+	return data if data is Dictionary else {}
+
+func _save_apk_meta() -> void:
+	var f := FileAccess.open(APK_META_PATH, FileAccess.WRITE)
+	if f != null:
+		f.store_string(JSON.stringify({"tag": _tag, "size": _apk_size, "url": _apk_url}))
+		f.close()
+
+func _downloaded_apk_size() -> int:
+	var f := FileAccess.open(APK_SAVE_PATH, FileAccess.READ)
+	if f == null:
+		return 0
+	var size: int = f.get_length()
+	f.close()
+	return size
+
+## Ne supprime l'APK téléchargé que s'il est devenu inutile (version déjà
+## installée ou dépassée). Avant : supprimé à chaque vérification, donc le
+## téléchargement repartait de zéro à chaque lancement.
+func _cleanup_obsolete_apk(local_build: int) -> void:
+	var meta := _read_apk_meta()
+	if meta.is_empty():
+		return   # APK sans métadonnées (ancienne version) : gardé, vérifié par la taille
+	if _build_number(str(meta.get("tag", ""))) <= local_build:
+		_delete_old_apk()
+
+## L'APK déjà présent correspond-il à la release proposée ? (tag + taille exacte)
+func _apk_already_downloaded(tag: String, asset_size: int) -> bool:
+	var size: int = _downloaded_apk_size()
+	if size < APK_MIN_SIZE:
+		return false
+	if asset_size > 0 and size != asset_size:
+		return false
+	var meta := _read_apk_meta()
+	if not meta.is_empty() and str(meta.get("tag", "")) != tag:
+		return false
+	return true
 
 func _on_response(result: int, response_code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
 	var remote_build: int = 0
 	var apk_url: String = ""
 	var tag: String = ""
 	var size_mb: int = 0
+	var asset_size: int = 0
 	if result == HTTPRequest.RESULT_SUCCESS and response_code == 200:
 		var data: Variant = JSON.parse_string(body.get_string_from_utf8())
 		if data is Dictionary:
@@ -105,12 +153,15 @@ func _on_response(result: int, response_code: int, _headers: PackedStringArray, 
 				for a: Variant in assets:
 					if a is Dictionary and str(a.get("name", "")).ends_with(".apk"):
 						apk_url = str(a.get("browser_download_url", ""))
-						size_mb = int(float(a.get("size", 0.0)) / 1048576.0)
+						asset_size = int(a.get("size", 0))
+						size_mb = int(float(asset_size) / 1048576.0)
 						break
 			if apk_url.is_empty():
 				apk_url = str(data.get("html_url", ""))
 	var local_build: int = _build_number(str(ProjectSettings.get_setting("application/config/version", "1.0")))
 	if remote_build > local_build and not apk_url.is_empty():
+		_apk_size = asset_size
+		_already_downloaded = _apk_already_downloaded(tag, asset_size)
 		_show_popup(tag, apk_url, local_build, size_mb)
 		_finish_manual("Nouvelle version %s trouvée" % tag)
 	else:
@@ -140,8 +191,40 @@ func _cleanup() -> void:
 ## Plugin Android « UpdateInstaller » (null si build sans gradle)
 func _get_installer_plugin() -> Object:
 	if Engine.has_singleton("UpdateInstaller"):
-		return Engine.get_singleton("UpdateInstaller")
+		var plugin: Object = Engine.get_singleton("UpdateInstaller")
+		if not _plugin_connected and plugin.has_signal("install_status"):
+			plugin.install_status.connect(_on_install_status)
+			_plugin_connected = true
+		return plugin
 	return null
+
+## Retour du plugin Android : statut PackageInstaller (-1 = confirmation
+## demandée, 0 = installé, >0 = échec). Avant, les échecs étaient silencieux.
+func _on_install_status(status: int, message: String) -> void:
+	if status == 0:
+		_delete_old_apk()
+		_already_downloaded = false
+		if popup_open:
+			_progress.visible = false
+			_set_message("Mise à jour installée. Relancez Niger Streets pour en profiter.")
+			_set_buttons([["Fermer", _close_popup]])
+		return
+	if status == -1 or not popup_open:
+		return   # confirmation système affichée, ou popup déjà fermée
+	_progress.visible = false
+	var reason: String = message
+	if reason.is_empty():
+		reason = "Android a refusé l'installation (code %d)." % status
+	_set_message("L'installation n'a pas abouti : %s\nL'APK téléchargé est conservé, vous pouvez réessayer sans le retélécharger." % reason)
+	var defs: Array = [["Réessayer l'installation", _install_downloaded]]
+	if status == 2:   # STATUS_FAILURE_BLOCKED : autorisation manquante
+		defs.append(["Autoriser l'installation", func() -> void:
+			var plugin := _get_installer_plugin()
+			if plugin != null:
+				plugin.openUnknownSourceSettings()])
+	defs.append(["Ouvrir dans le navigateur", _open_in_browser])
+	defs.append(["Plus tard", _close_popup])
+	_set_buttons(defs)
 
 # ------------------------------------------------------------------ popup
 
@@ -200,7 +283,10 @@ func _show_popup(tag: String, apk_url: String, local_build: int, size_mb: int) -
 
 	var size_txt: String = "" if size_mb <= 0 else ", %d Mo" % size_mb
 	var body := Label.new()
-	body.text = "Version %s disponible (installée : b%d%s).\n\nTéléchargement et installation directement dans l'application." % [tag, local_build, size_txt]
+	if _already_downloaded:
+		body.text = "Version %s disponible (installée : b%d%s).\n\nElle est déjà téléchargée sur cet appareil : l'installation peut démarrer tout de suite, sans retélécharger." % [tag, local_build, size_txt]
+	else:
+		body.text = "Version %s disponible (installée : b%d%s).\n\nTéléchargement et installation directement dans l'application." % [tag, local_build, size_txt]
 	body.add_theme_font_size_override("font_size", 17)
 	body.add_theme_color_override("font_color", Color(1, 1, 1, 0.92))
 	body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -225,10 +311,17 @@ func _show_popup(tag: String, apk_url: String, local_build: int, size_mb: int) -
 	_buttons_box.alignment = BoxContainer.ALIGNMENT_CENTER
 	vbox.add_child(_buttons_box)
 
-	_set_buttons([
-		["Télécharger et installer", _on_install_pressed],
-		["Plus tard", _close_popup],
-	])
+	if _already_downloaded:
+		_set_buttons([
+			["Installer la mise à jour", _on_install_pressed],
+			["Retélécharger", _begin_download],
+			["Plus tard", _close_popup],
+		])
+	else:
+		_set_buttons([
+			["Télécharger et installer", _on_install_pressed],
+			["Plus tard", _close_popup],
+		])
 
 ## Remplace les boutons affichés (liste de paires [texte, callable]) ; le premier est accentué
 func _set_buttons(defs: Array) -> void:
@@ -252,6 +345,13 @@ func _set_message(txt: String) -> void:
 # ------------------------------------------------------------------ flux d'installation
 
 func _on_install_pressed() -> void:
+	if _already_downloaded:
+		_install_downloaded()
+	else:
+		_begin_download()
+
+## Installe l'APK déjà téléchargé (aucun retéléchargement).
+func _install_downloaded() -> void:
 	var plugin := _get_installer_plugin()
 	if plugin == null:
 		# build sans gradle : ancien comportement (navigateur)
@@ -259,20 +359,40 @@ func _on_install_pressed() -> void:
 		_close_popup()
 		return
 	if not plugin.canRequestInstall():
-		_set_message("Android demande l'autorisation d'installer des applications inconnues. Activez-la pour Niger Streets puis revenez ici.")
+		_set_message("Android demande l'autorisation d'installer des applications inconnues. Activez-la pour Niger Streets, revenez ici, puis appuyez sur « Installer ».")
 		_set_buttons([
 			["Autoriser l'installation", func() -> void: plugin.openUnknownSourceSettings()],
-			["Télécharger quand même", _begin_download],
+			["Installer", _install_downloaded],
 			["Plus tard", _close_popup],
 		])
 		return
-	_begin_download()
+	if _msg != null:
+		_msg.visible = false
+	_progress.text = "Préparation de l'installation…"
+	_progress.visible = true
+	_set_buttons([])
+	var abs_path: String = ProjectSettings.globalize_path(APK_SAVE_PATH)
+	if plugin.installApk(abs_path):
+		_progress.visible = false
+		_set_message("Android vous demande de confirmer l'installation de la version %s." % _tag)
+		_set_buttons([
+			["Fermer", _close_popup],
+			["Ouvrir dans le navigateur", _open_in_browser],
+		])
+	else:
+		_progress.visible = false
+		_set_message("L'installation n'a pas pu démarrer. L'APK téléchargé est conservé : réessayez, ou ouvrez le lien dans le navigateur.")
+		_set_buttons([
+			["Réessayer l'installation", _install_downloaded],
+			["Ouvrir dans le navigateur", _open_in_browser],
+			["Plus tard", _close_popup],
+		])
 
 ## Phase 1 : téléchargement de l'APK dans le stockage de l'appli, avec progression
 func _begin_download() -> void:
 	if _msg != null:
 		_msg.visible = false
-	_delete_old_apk()   # jamais deux APK en stock (suppression du fichier après installation, comme MusicPro)
+	_already_downloaded = false
 	_progress.text = "Téléchargement… 0 %"
 	_progress.visible = true
 	_set_buttons([])
@@ -291,26 +411,18 @@ func _on_download_completed(result: int, response_code: int, _headers: PackedStr
 	if f != null:
 		size = f.get_length()
 		f.close()
-	var ok := result == HTTPRequest.RESULT_SUCCESS and response_code == 200 and size >= APK_MIN_SIZE
+	var ok := result == HTTPRequest.RESULT_SUCCESS and response_code == 200 and size >= APK_MIN_SIZE \
+		and (_apk_size <= 0 or size == _apk_size)
 	_cleanup_dl()
 	if not ok:
 		_show_download_error()
 		return
-	# Phase 2 : installation par le plugin Android (confirmation système, sans navigateur)
-	var plugin := _get_installer_plugin()
-	if plugin != null:
-		var abs_path: String = ProjectSettings.globalize_path(APK_SAVE_PATH)
-		if plugin.installApk(abs_path):
-			_progress.visible = false
-			_set_message("Téléchargement terminé. Android vous demande de confirmer l'installation de la version %s." % _tag)
-			_set_buttons([
-				["Fermer", _close_popup],
-				["Ouvrir dans le navigateur", _open_in_browser],
-			])
-			return
-	# Repli : navigateur (l'installation ne s'est pas lancée)
-	OS.shell_open(_apk_url)
-	_close_popup()
+	# Téléchargement complet : on le mémorise pour ne jamais le refaire, même
+	# si l'installation est annulée ou échoue ensuite.
+	_apk_size = size
+	_already_downloaded = true
+	_save_apk_meta()
+	_install_downloaded()
 
 ## Secours : ouvre la page de téléchargement dans le navigateur (la popup reste affichée)
 func _open_in_browser() -> void:
@@ -321,7 +433,7 @@ func _build_tag() -> String:
 
 func _show_download_error() -> void:
 	_progress.visible = false
-	_set_message("Échec du téléchargement. Vérifiez votre connexion Internet.")
+	_set_message("Échec du téléchargement (fichier incomplet ou connexion coupée). Vérifiez votre connexion Internet puis réessayez.")
 	_set_buttons([
 		["Réessayer", _begin_download],
 		["Ouvrir dans le navigateur", func() -> void:
@@ -358,6 +470,9 @@ func _style_button(b: Button, accent: bool) -> void:
 	var hover := StyleBoxFlat.new()
 	hover.bg_color = Color(1.0, 0.78, 0.32) if accent else Color(0.14, 0.18, 0.25, 0.98)
 	hover.set_corner_radius_all(8)
+	for sbx in [normal, pressed, hover]:
+		sbx.content_margin_left = 16.0
+		sbx.content_margin_right = 16.0
 	b.add_theme_stylebox_override("normal", normal)
 	b.add_theme_stylebox_override("hover", hover)
 	b.add_theme_stylebox_override("pressed", pressed)

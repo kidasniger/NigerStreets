@@ -42,6 +42,9 @@ var embers: CPUParticles2D
 var loadbar: LoadBar
 var status: Label
 var prompt: Label
+var title_label: Label
+var subtitle_label: Label
+var controls_label: Label
 var version_label: Label
 var fade: ColorRect
 
@@ -176,10 +179,31 @@ func _build() -> void:
         status.modulate.a = 0.0
         _add(status)
 
-        prompt = _make_label(Color(1.0, 0.9, 0.65, 1.0))
-        prompt.text = "TOUCHEZ POUR COMMENCER" if DisplayServer.is_touchscreen_available() else "CLIQUEZ OU APPUYEZ SUR UNE TOUCHE"
+        title_label = _make_label(Color(1.0, 0.78, 0.28, 1.0))
+        title_label.text = "NIGER STREETS"
+        _add(title_label)
+
+        subtitle_label = _make_label(Color(1.0, 1.0, 1.0, 0.88))
+        subtitle_label.text = "Z I N D E R"
+        _add(subtitle_label)
+
+        prompt = _make_label(Color(0.08, 0.07, 0.04, 1.0))
+        prompt.text = "▶  JOUER"
+        prompt.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0))
+        prompt.add_theme_constant_override("outline_size", 0)
+        var play_sb := StyleBoxFlat.new()
+        play_sb.bg_color = Color(1.0, 0.72, 0.20, 0.96)
+        play_sb.set_corner_radius_all(28)
+        play_sb.shadow_color = Color(0, 0, 0, 0.55)
+        play_sb.shadow_size = 16
+        prompt.add_theme_stylebox_override("normal", play_sb)
         prompt.visible = false
         _add(prompt)
+
+        controls_label = _make_label(Color(1.0, 1.0, 1.0, 0.62))
+        controls_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+        controls_label.text = "Joystick : bouger · Glisser : caméra · Radar : carte et téléportation" if DisplayServer.is_touchscreen_available() else "ZQSD : bouger · Souris : caméra · E : voiture · Radar : carte et téléportation"
+        _add(controls_label)
 
         version_label = _make_label(Color(1.0, 1.0, 1.0, 0.45))
         version_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
@@ -359,9 +383,19 @@ func _layout() -> void:
         status.add_theme_font_size_override("font_size", int(u * 0.032))
         status.size = Vector2(vs.x, 28.0)
         status.position = Vector2(0.0, vs.y * 0.92 + 20.0)
-        prompt.add_theme_font_size_override("font_size", int(u * 0.045))
-        prompt.size = Vector2(vs.x, 48.0)
-        prompt.position = Vector2(0.0, vs.y * 0.88)
+        title_label.add_theme_font_size_override("font_size", int(u * 0.105))
+        title_label.size = Vector2(vs.x, u * 0.14)
+        title_label.position = Vector2(0.0, vs.y * 0.055)
+        subtitle_label.add_theme_font_size_override("font_size", int(u * 0.038))
+        subtitle_label.size = Vector2(vs.x, u * 0.06)
+        subtitle_label.position = Vector2(0.0, vs.y * 0.055 + u * 0.135)
+        prompt.add_theme_font_size_override("font_size", int(u * 0.042))
+        var play_w: float = clampf(vs.x * 0.34, 280.0, 520.0)
+        prompt.size = Vector2(play_w, 58.0)
+        prompt.position = Vector2((vs.x - play_w) * 0.5, vs.y * 0.855)
+        controls_label.add_theme_font_size_override("font_size", int(u * 0.026))
+        controls_label.size = Vector2(vs.x * 0.7, 26.0)
+        controls_label.position = Vector2(18.0, vs.y - 40.0)
         version_label.add_theme_font_size_override("font_size", int(u * 0.028))
         version_label.size = Vector2(vs.x * 0.2, 28.0)
         version_label.position = Vector2(vs.x * 0.8 - 16.0, vs.y - 40.0)
