@@ -49,4 +49,15 @@ else
     echo "dépendance godot-lib ajoutée"
 fi
 
+# 4) Chemins du FileProvider (téléchargements de mise à jour, comme NigerStudy)
+mkdir -p "$BUILD_DIR/src/main/res/xml"
+cat > "$BUILD_DIR/src/main/res/xml/file_paths.xml" <<'XML'
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <external-files-path name="downloads" path="Download/" />
+    <files-path name="files" path="." />
+    <cache-path name="cache" path="." />
+</paths>
+XML
+
 echo "OK : plugin UpdateInstaller injecté ($PKG.UpdateInstaller)"
