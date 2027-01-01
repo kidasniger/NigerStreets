@@ -94,6 +94,7 @@ func _ready() -> void:
         if build_rocks: _build_rocks()   # rochers de granit à l'horizon
         # Spawn des véhicules APRÈS que tout soit dans l'arbre
         call_deferred("_spawn_vehicles")
+        call_deferred("_add_life")
         _add_ambience()
         call_deferred("_add_pause_menu")   # en dernier enfant : son _input est appelé avant celui du joueur
 
@@ -820,3 +821,14 @@ func _add_pause_menu() -> void:
         var menu := PauseMenu.new()
         menu.name = "PauseMenu"
         add_child(menu)
+
+## Ville vivante : piétons et circulation (scripts/life_system.gd)
+func _add_life() -> void:
+        var script: GDScript = load("res://scripts/life_system.gd") as GDScript
+        if script == null:
+                push_error("Ville vivante : life_system.gd introuvable")
+                return
+        var life := Node3D.new()
+        life.set_script(script)
+        life.name = "VilleVivante"
+        add_child(life)
