@@ -197,3 +197,13 @@ Tests sur Godot 4.7.2 exact (headless) :
 | N8 | Rendu 3D réduit à 70 % en voiture au-dessus de 60 km/h (retour sous 45 km/h), activable dans l'onglet Image | scripts/game_settings.gd, scripts/pause_menu.gd, scripts/player_controller.gd |
 | N10 | Frein à main avec drift : au-dessus de 15 km/h, freiner fait glisser l'arrière (retour progressif au relâchement) | scripts/vehicle.gd |
 | U1 | Mise à jour dans l'appli : le plugin reçoit la demande de confirmation d'Android (récepteur), bonne version dans le message, bouton navigateur de secours | android_plugin/UpdateInstaller.java + scripts/update_checker.gd |
+
+## V — Ville réaliste, zone du rond-point ELF
+
+| ID | Amélioration | Fichier |
+|---|---|---|
+| V1 | Dans un rayon de 260 m autour du rond-point ELF, chaque emprise OSM devient une maison détaillée : hauteur selon la taille de l'emprise, murs banco/ciment/peinture variés, soubassement, corniche, porte métallique colorée avec marche, fenêtres avec croisillons, appuis et volets | scripts/zinder_streamer.gd |
+| V2 | Toits différenciés : terrasse avec muret, ou toit en tôle incliné sur les emprises convexes ; réservoirs d'eau et blocs de climatisation sur certains toits | scripts/zinder_streamer.gd |
+| V3 | Boutiques le long des grands axes : rideau métallique à lamelles, enseigne peinte, auvent rayé sur poteaux ; maisons Birni en banco ocre avec poutres toron et fenêtres étroites ; immeubles R+1 occasionnels sur les grandes emprises | scripts/zinder_streamer.gd |
+| V4 | Style déterministe par maison (même aspect à chaque chargement), un seul mesh par tuile comme avant, collisions inchangées ; au-delà de 260 m le rendu simple est conservé pour les performances mobiles. Réglable via `realistic_houses` et `detail_radius` | scripts/zinder_streamer.gd |
+| V5 | Ambiance plus réaliste : sol en terre sableuse du Sahel au lieu du vert, brouillard allégé, lumière ambiante réduite et goudron assombri pour éviter l'image délavée | scripts/world.gd |

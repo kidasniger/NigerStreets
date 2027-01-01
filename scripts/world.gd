@@ -120,12 +120,12 @@ func _create_materials() -> void:
         road_material.roughness = 0.92
         if ResourceLoader.exists(asphalt_texture_path):
                 road_material.albedo_texture = load(asphalt_texture_path) as Texture2D
-                road_material.albedo_color = Color(0.75, 0.75, 0.78, 1.0)
+                road_material.albedo_color = Color(0.52, 0.52, 0.55, 1.0)
                 road_material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
         if ResourceLoader.exists(road_texture_path):
                 road_arm_material = StandardMaterial3D.new()
                 road_arm_material.albedo_texture = load(road_texture_path) as Texture2D
-                road_arm_material.albedo_color = Color(0.75, 0.75, 0.78, 1.0)
+                road_arm_material.albedo_color = Color(0.52, 0.52, 0.55, 1.0)
                 road_arm_material.roughness = 0.92
                 road_arm_material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
         sidewalk_material = StandardMaterial3D.new()
@@ -386,8 +386,8 @@ func _setup_environment() -> void:
                 world_env.environment = Environment.new()
         var env: Environment = world_env.environment
         var sky_material := ProceduralSkyMaterial.new()
-        sky_material.sky_top_color = Color(0.20, 0.42, 0.78)
-        sky_material.sky_horizon_color = Color(0.66, 0.78, 0.90)
+        sky_material.sky_top_color = Color(0.12, 0.32, 0.68)
+        sky_material.sky_horizon_color = Color(0.55, 0.68, 0.84)
         sky_material.ground_horizon_color = Color(0.62, 0.68, 0.72)
         sky_material.ground_bottom_color = Color(0.25, 0.28, 0.30)
         var sky := Sky.new()
@@ -395,10 +395,10 @@ func _setup_environment() -> void:
         env.background_mode = Environment.BG_SKY
         env.sky = sky
         env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-        env.ambient_light_energy = 1.0
+        env.ambient_light_energy = 0.72
         env.fog_enabled = true
-        env.fog_light_color = Color(0.66, 0.78, 0.90)
-        env.fog_density = 0.005
+        env.fog_light_color = Color(0.62, 0.70, 0.80)
+        env.fog_density = 0.0022
         env.fog_sky_affect = 0.0
         var sun: DirectionalLight3D = get_node_or_null("Sun") as DirectionalLight3D
         if sun == null:
@@ -428,7 +428,7 @@ func _setup_ground() -> void:
         if mesh_node.mesh is BoxMesh:
                 (mesh_node.mesh as BoxMesh).size = Vector3(ground_size, 0.2, ground_size)
                 var mat := StandardMaterial3D.new()
-                mat.albedo_texture = _make_noise_texture(Color(0.16, 0.30, 0.12), Color(0.38, 0.50, 0.21), 0.02)
+                mat.albedo_texture = _make_noise_texture(Color(0.30, 0.21, 0.12), Color(0.46, 0.35, 0.20), 0.02)  # terre sableuse du Sahel
                 mat.uv1_triplanar = true
                 mat.uv1_world_triplanar = true
                 mat.uv1_scale = Vector3.ONE * 0.12
