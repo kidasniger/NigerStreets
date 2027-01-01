@@ -82,7 +82,8 @@ Jeu en monde ouvert à Zinder : explore la ville réelle à pied et en voiture, 
 
 # Vidéos
 
-- Aucune vidéo publiée
+- Présentation du jeu (1 min 6 s) : https://raw.githubusercontent.com/kidasniger/NigerStreets/main/docs/videos/nigerstreets-presentation.mp4
+- Gameplay, toutes les actions du personnage et conduite (1 min 54 s) : https://raw.githubusercontent.com/kidasniger/NigerStreets/main/docs/videos/nigerstreets-gameplay.mp4
 
 # Téléchargements
 
@@ -118,7 +119,8 @@ Jeu en monde ouvert à Zinder : explore la ville réelle à pied et en voiture, 
 - Documentation: "Non disponible"
 - Téléchargement: "https://github.com/kidasniger/NigerStreets/releases/download/v1.0-b37/NigerStreets-v1.0-b37.apk"
 - YouTube: "Non disponible"
-- Vidéo de présentation: "Non disponible"
+- Vidéo de présentation: "https://raw.githubusercontent.com/kidasniger/NigerStreets/main/docs/videos/nigerstreets-presentation.mp4"
+- Vidéo gameplay: "https://raw.githubusercontent.com/kidasniger/NigerStreets/main/docs/videos/nigerstreets-gameplay.mp4"
 
 # Nouveautés
 
@@ -185,3 +187,5 @@ APK de production référencé : NigerStreets-v1.0-b37.apk (101,2 Mo)
 Icône de la fiche : docs/images/icon.png, créée à partir d'une capture du jeu (Grande Mosquée)
 
 Captures : docs/images/, prises directement dans le jeu
+
+Vidéos : docs/videos/, enregistrées directement dans le jeu (présentation et gameplay)
