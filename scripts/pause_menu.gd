@@ -208,7 +208,7 @@ class PauseOverlay extends Control:
 			menu.toggle()
 
 	func _pause_btn_center() -> Vector2:
-		var left: float = 56.0 if OS.has_feature("mobile") else 14.0
+		var left: float = 56.0 if GameSettings.is_mobile() else 14.0
 		return Vector2(left + 22.0, 200.0)
 
 	func _draw() -> void:

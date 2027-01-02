@@ -46,7 +46,7 @@ func play(dialogue_id: String) -> void:
     active = true
     _was_paused = get_tree().paused
     get_tree().paused = true
-    if not OS.has_feature("mobile"):
+    if not GameSettings.is_mobile():
         _prev_mouse_mode = Input.mouse_mode
         Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
     _layer.visible = true
@@ -56,7 +56,7 @@ func play(dialogue_id: String) -> void:
         StoryState.apply_effects(node.get("effects", {}))
         node_id = await _show_node(node)
     _layer.visible = false
-    if not OS.has_feature("mobile"):
+    if not GameSettings.is_mobile():
         Input.mouse_mode = _prev_mouse_mode
     get_tree().paused = _was_paused
     active = false

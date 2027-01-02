@@ -109,9 +109,9 @@ func _ready() -> void:
         collision_mask = 1 | 8 | 16   # + piétons (16) ;  sol/murs (1) et véhicules (8) : on ne traverse pas la voiture
         spawn_position = global_position
         _setup_input_map()
-        var touch_ui: bool = OS.has_feature("mobile") or (DisplayServer.is_touchscreen_available() and not OS.has_feature("pc"))
+        var touch_ui: bool = GameSettings.is_mobile() or (DisplayServer.is_touchscreen_available() and not OS.has_feature("pc"))
         mobile_controls.visible = touch_ui
-        if OS.has_feature("mobile"):
+        if GameSettings.is_mobile():
                 DisplayServer.screen_set_orientation(DisplayServer.SCREEN_LANDSCAPE)
         else:
                 Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -176,7 +176,7 @@ func _bind_axis(action_name: StringName, axis: JoyAxis, value: float, deadzone: 
 func _unhandled_input(event: InputEvent) -> void:
         if event.is_action_pressed("toggle_camera"): _set_first_person(not first_person); return
         if event.is_action_pressed("toggle_fps") and hud != null: hud.toggle_fps(); return
-        if OS.has_feature("mobile"): return
+        if GameSettings.is_mobile(): return
         if event is InputEventMouseButton:
                 var button_event: InputEventMouseButton = event as InputEventMouseButton
                 if button_event.button_index == MOUSE_BUTTON_LEFT:
@@ -189,7 +189,7 @@ func _unhandled_input(event: InputEvent) -> void:
         elif event.is_action_pressed("ui_cancel"): Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 func _notification(what: int) -> void:
-        if what == NOTIFICATION_APPLICATION_FOCUS_OUT and not OS.has_feature("mobile"):
+        if what == NOTIFICATION_APPLICATION_FOCUS_OUT and not GameSettings.is_mobile():
                 Input.mouse_mode = Input.MOUSE_MODE_VISIBLE; _mouse_horn_held = false
 
 func _on_joy_connection_changed(device: int, connected: bool) -> void:

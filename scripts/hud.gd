@@ -17,7 +17,7 @@ var _fps_timer: float = 0.0
 
 func _ready() -> void:
         layer = 5
-        var mobile: bool = OS.has_feature("mobile")
+        var mobile: bool = GameSettings.is_mobile()
         var left: float = 56.0 if mobile else 14.0
         
         # --- RADAR ---

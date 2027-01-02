@@ -64,7 +64,7 @@ var _mon_done: bool = false
 
 func _ready() -> void:
         GameSettings.load_settings()   # le splash est la scène initiale : charge les réglages au lancement
-        if OS.has_feature("mobile"):
+        if GameSettings.is_mobile():
                 DisplayServer.screen_set_orientation(DisplayServer.SCREEN_LANDSCAPE)
         # Chargements en arrière-plan : monument (pour le décor) + jeu complet
         ResourceLoader.load_threaded_request(ROUNDABOUT)

@@ -51,12 +51,16 @@ static var speed_scale: bool = true
 static var speed_reduced: bool = false
 static var _speed_changed_ms: int = 0
 
+## Vrai sur téléphone : appli native OU navigateur Android / iOS (version Web)
+static func is_mobile() -> bool:
+	return OS.has_feature("mobile") or OS.has_feature("web_android") or OS.has_feature("web_ios")
+
 static func load_settings() -> void:
 		if loaded:
 				return
 		loaded = true
-		quality_high = not OS.has_feature("mobile")   # même défaut qu'avant le menu : pas d'ombres sur mobile
-		speed_scale = OS.has_feature("mobile")
+		quality_high = not GameSettings.is_mobile()   # même défaut qu'avant le menu : pas d'ombres sur mobile
+		speed_scale = GameSettings.is_mobile()
 		var cf := ConfigFile.new()
 		if cf.load(SAVE_PATH) == OK:
 				camera_sensitivity = clampf(float(cf.get_value("game", "camera_sensitivity", 1.0)), 0.3, 3.0)
@@ -99,8 +103,8 @@ static func save_settings() -> void:
 static func reset_defaults() -> void:
 		camera_sensitivity = 1.0
 		master_volume = 1.0
-		quality_high = not OS.has_feature("mobile")   # même défaut qu'au premier lancement
-		speed_scale = OS.has_feature("mobile")
+		quality_high = not GameSettings.is_mobile()   # même défaut qu'au premier lancement
+		speed_scale = GameSettings.is_mobile()
 		vibration_enabled = true
 		view_distance = 1
 		fps_limit = 60

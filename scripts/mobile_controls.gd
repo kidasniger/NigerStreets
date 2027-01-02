@@ -301,7 +301,7 @@ func _press(name: String, finger: int) -> void:
         queue_redraw()
 
 func _vibrate() -> void:
-        if OS.has_feature("mobile"):
+        if GameSettings.is_mobile():
                 Input.vibrate_handheld(12)
 
 func _reset_all_inputs() -> void:
