@@ -49,6 +49,7 @@ var _roads: Array = []          # {pts: PackedVector2Array, width: float, cls: i
 var _roads_center := Vector2(1e9, 1e9)
 var _agents: Array = []         # dictionnaires d'agents
 var _clips: Dictionary = {}  # chemin -> Animation source
+var _hips_rest: Dictionary = {}  # Animation source -> rotation au repos de ses hanches
 var _check_timer: float = 0.0
 
 func _ready() -> void:
@@ -426,6 +427,7 @@ func _spawn_pedestrian(i: int) -> void:
 		var agent: Dictionary = _new_agent(node, "ped", _rng.randf_range(1.1, 1.7), 1.0 if _rng.randf() < 0.5 else -1.0)
 		agent.anim = player
 		agent.stool = stool
+		agent.model = model
 		agent.body = body
 		_set_solid(agent, (agent.pts as PackedVector2Array).size() >= 2)
 		agent.walk_state = "text_walk" if gender == "f" and _rng.randf() < 0.35 else "walk"
@@ -439,6 +441,9 @@ func _set_ped_anim(agent: Dictionary, state: String) -> void:
 	if agent.anim == null or String(agent.state) == state:
 		return
 	agent.state = state
+	# les clips n'ont plus de déplacement des hanches : on descend le modèle pour l'asseoir
+	if agent.has("model"):
+		(agent.model as Node3D).position.y = -0.4 if state == "sit" else 0.0
 	var player: AnimationPlayer = agent.anim
 	if player.has_animation(state):
 		player.play(state, 0.25)
@@ -458,6 +463,9 @@ func _load_clip(path: String) -> Animation:
 			clip = player.get_animation(candidate)
 			if clip != null and clip.get_track_count() > 0:
 				break
+	var source_skeleton: Skeleton3D = _find_skeleton(root_node)
+	if clip != null and source_skeleton != null:
+		_hips_rest[clip] = source_skeleton.get_bone_rest(0).basis.get_rotation_quaternion()
 	root_node.queue_free()
 	return clip
 
@@ -476,11 +484,11 @@ func _retarget(source: Animation, root_node: Node3D, skeleton: Skeleton3D) -> An
 		var bone: String = String(path.get_subname(0))
 		if skeleton.find_bone(bone) < 0:
 			# essayer sans préfixe mixamorig_ / avec
-			var alt: String = bone.trim_prefix("mixamorig_").trim_prefix("mixamorig:")
+			var alt: String = _bone_key(bone)
 			var found: String = ""
 			for i in range(skeleton.get_bone_count()):
 				var name_i: String = skeleton.get_bone_name(i)
-				if name_i.trim_prefix("mixamorig_").trim_prefix("mixamorig:") == alt:
+				if _bone_key(name_i) == alt:
 					found = name_i
 					break
 			if found.is_empty():
@@ -488,7 +496,18 @@ func _retarget(source: Animation, root_node: Node3D, skeleton: Skeleton3D) -> An
 				continue
 			bone = found
 		anim.track_set_path(t, NodePath(skel_path + ":" + bone))
+		# Walking.fbx et Idle.fbx ont des hanches tournées de 90° : sans
+		# correction, le personnage marche couché.
+		var idx: int = skeleton.find_bone(bone)
+		if type == Animation.TYPE_ROTATION_3D and skeleton.get_bone_parent(idx) < 0 and _hips_rest.has(source):
+			var fix: Quaternion = skeleton.get_bone_rest(idx).basis.get_rotation_quaternion() * (_hips_rest[source] as Quaternion).inverse()
+			for k in range(anim.track_get_key_count(t)):
+				anim.track_set_key_value(t, k, fix * (anim.track_get_key_value(t, k) as Quaternion))
 	return anim
+
+## Nom d'os sans préfixe Mixamo : mixamorig_, mixamorig: ou numéroté (mixamorig9_).
+func _bone_key(bone: String) -> String:
+	return RegEx.create_from_string("^mixamorig[0-9]*[_:]").sub(bone, "")
 
 func _find_skeleton(node: Node) -> Skeleton3D:
 	if node is Skeleton3D:
