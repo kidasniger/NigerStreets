@@ -35,6 +35,7 @@ const ANIM_SETS: Dictionary = {
 const MODEL_GENDER: Array = ["f", "m", "m", "f"]  # Rakia, Sani, Issoufou, Luw
 const PAUSE_STATES: Array = ["talk", "phone", "look", "idle", "argue", "sit"]
 
+const PED_LAYER: int = 16   # couche physique des piétons
 @export var pedestrian_count: int = 10
 @export var car_count: int = 6
 @export var moto_count: int = 5
@@ -143,18 +144,58 @@ func _new_agent(node: Node3D, kind: String, speed: float, lane: float) -> Dictio
 
 func _place_on_road(agent: Dictionary, first: bool = false) -> void:
 	var min_width: float = 3.5 if agent.kind == "ped" else (5.0 if agent.kind == "moto" else 6.0)
-	var road: Dictionary = _pick_road(min_width)
-	if road.is_empty():
-		return
-	var pts: PackedVector2Array = road.pts
-	agent.pts = pts
-	agent.width = float(road.width)
-	agent.dir = 1 if _rng.randf() < 0.5 else -1
-	agent.index = _rng.randi_range(0, pts.size() - 2) if first else (0 if agent.dir == 1 else pts.size() - 2)
-	var a: Vector2 = pts[agent.index]
-	var b: Vector2 = pts[agent.index + 1]
-	agent.pos = a.lerp(b, _rng.randf())
+	var node: Node3D = agent.node
+	var pp := Vector2.ZERO
+	if _player != null:
+		pp = Vector2(_player.global_position.x, _player.global_position.z)
+	# un agent replacé repart de zéro : plus de tabouret ni de pause
 	agent.pause = 0.0
+	agent.blocked = 0.0
+	agent.stopped = false
+	if agent.has("stool"):
+		(agent.stool as Node3D).visible = false
+	# au lancement on accepte plus près, ensuite jamais à moins de spawn_min
+	var min_d: float = 12.0 if first else spawn_min
+	for attempt in range(8):
+		var road: Dictionary = _pick_road(min_width)
+		if road.is_empty():
+			break
+		var pts: PackedVector2Array = road.pts
+		var dir: int = 1 if _rng.randf() < 0.5 else -1
+		var index: int = _rng.randi_range(0, pts.size() - 2)
+		var a: Vector2 = pts[index]
+		var b: Vector2 = pts[index + 1]
+		var seg_dir: Vector2 = (b - a).normalized() * float(dir)
+		var right := Vector2(-seg_dir.y, seg_dir.x)
+		var pos: Vector2 = a.lerp(b, _rng.randf()) + right * _lane_offset(agent, float(road.width))
+		var d: float = pos.distance_to(pp)
+		if d < min_d or d > recycle_radius * 0.9:
+			continue
+		agent.pts = pts
+		agent.width = float(road.width)
+		agent.dir = dir
+		agent.index = index
+		agent.pos = pos
+		node.visible = true
+		node.global_position = Vector3(pos.x, 0.0, pos.y)
+		_set_solid(agent, true)
+		return
+	# aucune place valable : on cache l'agent et on réessaie dans une seconde
+	agent.pts = PackedVector2Array()
+	agent.retry = 1.0
+	node.visible = false
+	_set_solid(agent, false)
+
+## Décalage latéral : les piétons restent sur le bord de la route.
+func _lane_offset(agent: Dictionary, width: float) -> float:
+	var lane: float = float(agent.lane)
+	if agent.kind == "ped":
+		return maxf(width * 0.5 - 0.7, 0.8) * (1.0 if lane >= 0.0 else -1.0)
+	return lane
+
+func _set_solid(agent: Dictionary, solid: bool) -> void:
+	if agent.has("body"):
+		(agent.body as CollisionObject3D).collision_layer = PED_LAYER if solid else 0
 
 func _process(delta: float) -> void:
 	if _player == null:
@@ -171,13 +212,18 @@ func _step_agent(agent: Dictionary, delta: float, pp: Vector2) -> void:
 	var node: Node3D = agent.node
 	var pts: PackedVector2Array = agent.pts
 	if pts.size() < 2:
-		_place_on_road(agent)
+		agent.retry = float(agent.get("retry", 0.0)) - delta
+		if float(agent.retry) <= 0.0:
+			_place_on_road(agent)
 		return
 	if (agent.pos as Vector2).distance_to(pp) > recycle_radius:
 		_place_on_road(agent)
 		pts = agent.pts
 		if pts.size() < 2:
 			return
+	# 7 : s'écarter d'un véhicule qui arrive (prioritaire sur tout le reste)
+	if agent.kind == "ped" and _dodge_vehicles(agent, delta):
+		return
 	# pause occasionnelle des piétons (discuter, regarder une boutique)
 	if agent.kind == "ped":
 		if float(agent.pause) > 0.0:
@@ -194,7 +240,6 @@ func _step_agent(agent: Dictionary, delta: float, pp: Vector2) -> void:
 				(agent.stool as Node3D).visible = true
 			_set_ped_anim(agent, state)
 			return
-		_set_ped_anim(agent, String(agent.get("walk_state", "walk")))
 	# cible : prochain point de la route, décalé sur sa voie
 	var target_index: int = int(agent.index) + (1 if int(agent.dir) == 1 else 0)
 	target_index = clampi(target_index, 0, pts.size() - 1)
@@ -206,10 +251,7 @@ func _step_agent(agent: Dictionary, delta: float, pp: Vector2) -> void:
 		return
 	var seg_dir: Vector2 = seg.normalized() * float(agent.dir)
 	var right: Vector2 = Vector2(-seg_dir.y, seg_dir.x)
-	var lane: float = float(agent.lane)
-	if agent.kind == "ped":
-		lane = maxf(float(agent.width) * 0.5 - 0.7, 0.8) * (1.0 if lane >= 0.0 else -1.0)
-	var target: Vector2 = pts[target_index] + right * lane
+	var target: Vector2 = pts[target_index] + right * _lane_offset(agent, float(agent.width))
 	var to_target: Vector2 = target - (agent.pos as Vector2)
 	var dist: float = to_target.length()
 	# ralentir si le joueur est juste devant
@@ -217,16 +259,88 @@ func _step_agent(agent: Dictionary, delta: float, pp: Vector2) -> void:
 	var to_player: Vector2 = pp - (agent.pos as Vector2)
 	if to_player.length() < 7.0 and to_player.normalized().dot(seg_dir) > 0.6:
 		speed *= clampf((to_player.length() - 2.5) / 4.5, 0.0, 1.0)
+	if agent.kind == "ped":
+		# ne pas pousser le joueur
+		if to_player.length() < 0.9 and to_player.dot(to_target) > 0.0:
+			speed = 0.0
+		# deux seuils pour éviter de clignoter entre marche et arrêt
+		var stopped: bool = bool(agent.get("stopped", false))
+		stopped = speed < (0.45 if stopped else 0.25)
+		agent.stopped = stopped
+		if stopped:
+			speed = 0.0
+			_set_ped_anim(agent, "idle")
+		else:
+			_set_ped_anim(agent, String(agent.get("walk_state", "walk")))
 	if dist < 0.6:
 		_advance(agent)
 	else:
 		agent.pos = (agent.pos as Vector2) + to_target.normalized() * minf(speed * delta, dist)
-		var wanted: float = atan2(-to_target.x, -to_target.y)
+		var wanted: float = atan2(to_target.x, to_target.y) if agent.kind == "ped" else atan2(-to_target.x, -to_target.y)
 		agent.heading = lerp_angle(float(agent.heading), wanted, clampf(delta * 3.0, 0.0, 1.0))
 	node.global_position = Vector3((agent.pos as Vector2).x, 0.0, (agent.pos as Vector2).y)
 	node.rotation.y = float(agent.heading)
 	for wheel in agent.wheels:
 		(wheel as Node3D).rotate_x(speed * delta / 0.32)
+
+## Écarte le piéton des véhicules. Renvoie true s'il est en train d'esquiver.
+func _dodge_vehicles(agent: Dictionary, delta: float) -> bool:
+	var node: Node3D = agent.node
+	var pos: Vector2 = agent.pos
+	var push := Vector2.ZERO
+	var inside: bool = false
+	for item in get_tree().get_nodes_in_group("vehicle"):
+		var car := item as Node3D
+		if car == null:
+			continue
+		var car_pos := Vector2(car.global_position.x, car.global_position.z)
+		if pos.distance_to(car_pos) > 14.0:
+			continue
+		var vel := Vector2.ZERO
+		if car is RigidBody3D:
+			var v: Vector3 = (car as RigidBody3D).linear_velocity
+			vel = Vector2(v.x, v.z)
+		var rel: Vector2 = pos - car_pos
+		# voiture qui roule vers le piéton : pas de côté
+		if vel.length() > 1.5:
+			var ahead: float = rel.dot(vel.normalized())
+			var side: float = rel.dot(Vector2(-vel.y, vel.x).normalized())
+			if ahead > 0.0 and ahead < 3.0 + vel.length() * 1.2 and absf(side) < 2.2:
+				push = Vector2(-vel.y, vel.x).normalized() * (1.0 if side >= 0.0 else -1.0) * 3.5 * delta
+		# jamais à l'intérieur de la carrosserie (garée ou non)
+		var center: Vector3 = car.get("body_center") if car.get("body_center") != null else Vector3(0, 0.8, 0)
+		var half: Vector3 = car.get("body_half") if car.get("body_half") != null else Vector3(1.0, 0.7, 2.3)
+		var local: Vector3 = car.to_local(Vector3(pos.x, car.global_position.y, pos.y))
+		var dx: float = local.x - center.x
+		var dz: float = local.z - center.z
+		var ox: float = half.x + 0.35 - absf(dx)
+		var oz: float = half.z + 0.35 - absf(dz)
+		if ox > 0.0 and oz > 0.0:
+			if ox < oz:
+				local.x += ox * (1.0 if dx >= 0.0 else -1.0)
+			else:
+				local.z += oz * (1.0 if dz >= 0.0 else -1.0)
+			var out: Vector3 = car.to_global(local)
+			pos = Vector2(out.x, out.z)
+			inside = true
+	if push == Vector2.ZERO and not inside:
+		agent.blocked = 0.0
+		return false
+	pos += push
+	agent.pos = pos
+	node.global_position = Vector3(pos.x, 0.0, pos.y)
+	if push != Vector2.ZERO:
+		agent.pause = 0.0
+		if agent.has("stool"):
+			(agent.stool as Node3D).visible = false
+		_set_ped_anim(agent, String(agent.get("walk_state", "walk")))
+		return true
+	# bloqué contre une voiture à l'arrêt : demi-tour après 2 secondes
+	agent.blocked = float(agent.get("blocked", 0.0)) + delta
+	if float(agent.blocked) > 2.0:
+		agent.blocked = 0.0
+		agent.dir = -int(agent.dir)
+	return false
 
 func _advance(agent: Dictionary) -> void:
 	var pts: PackedVector2Array = agent.pts
@@ -276,6 +390,19 @@ func _spawn_pedestrian(i: int) -> void:
 	model.scale = Vector3.ONE * scale_v
 	node.add_child(model)
 	add_child(node)
+	# corps solide : le joueur ne traverse plus les piétons
+	var body := AnimatableBody3D.new()
+	body.sync_to_physics = false
+	body.collision_layer = PED_LAYER
+	body.collision_mask = 0
+	var shape := CollisionShape3D.new()
+	var capsule := CapsuleShape3D.new()
+	capsule.radius = 0.3
+	capsule.height = 1.7
+	shape.shape = capsule
+	shape.position = Vector3(0, 0.85, 0)
+	body.add_child(shape)
+	node.add_child(body)
 	var skeleton: Skeleton3D = _find_skeleton(model)
 	if skeleton != null:
 		var player := AnimationPlayer.new()
@@ -299,10 +426,14 @@ func _spawn_pedestrian(i: int) -> void:
 		var agent: Dictionary = _new_agent(node, "ped", _rng.randf_range(1.1, 1.7), 1.0 if _rng.randf() < 0.5 else -1.0)
 		agent.anim = player
 		agent.stool = stool
+		agent.body = body
+		_set_solid(agent, (agent.pts as PackedVector2Array).size() >= 2)
 		agent.walk_state = "text_walk" if gender == "f" and _rng.randf() < 0.35 else "walk"
 		_set_ped_anim(agent, String(agent.walk_state))
 	else:
-		_new_agent(node, "ped", 1.3, 1.0)
+		var bare: Dictionary = _new_agent(node, "ped", 1.3, 1.0)
+		bare.body = body
+		_set_solid(bare, (bare.pts as PackedVector2Array).size() >= 2)
 
 func _set_ped_anim(agent: Dictionary, state: String) -> void:
 	if agent.anim == null or String(agent.state) == state:

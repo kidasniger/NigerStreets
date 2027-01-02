@@ -106,7 +106,7 @@ func _ready() -> void:
         _setup_sfx()
         _arm_home = spring_arm.position
         add_to_group("player")
-        collision_mask = 1 | 8   # sol/murs (1) et véhicules (8) : on ne traverse pas la voiture
+        collision_mask = 1 | 8 | 16   # + piétons (16) ;  sol/murs (1) et véhicules (8) : on ne traverse pas la voiture
         spawn_position = global_position
         _setup_input_map()
         var touch_ui: bool = OS.has_feature("mobile") or (DisplayServer.is_touchscreen_available() and not OS.has_feature("pc"))
