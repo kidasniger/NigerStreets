@@ -28,6 +28,7 @@ var _jump_requested: bool = false
 var _camera_toggle_requested: bool = false
 var enter_exit_requested: bool = false
 var _look_delta: Vector2 = Vector2.ZERO
+var _last_touch: Dictionary = {}   # index du doigt -> dernière position
 var _move_finger: int = -1
 var _look_finger: int = -1
 var _run_finger: int = -1
@@ -206,8 +207,10 @@ func _input(event: InputEvent) -> void:
         if event is InputEventScreenTouch:
                 var touch: InputEventScreenTouch = event as InputEventScreenTouch
                 if touch.pressed:
+                        _last_touch[touch.index] = touch.position
                         _handle_touch_down(touch.position, touch.index)
                 else:
+                        _last_touch.erase(touch.index)
                         _handle_touch_up(touch.index)
         elif event is InputEventScreenDrag:
                 _handle_touch_drag(event as InputEventScreenDrag)
@@ -332,7 +335,16 @@ func _handle_touch_drag(event: InputEventScreenDrag) -> void:
         if event.index == _move_finger:
                 _update_move(event.position)
         elif event.index == _look_finger:
-                _look_delta += event.screen_relative
+                _look_delta += _drag_delta(event)
+
+## Sur le Web, Godot calcule mal le déplacement quand deux doigts sont posés
+## (il mélange les positions des doigts) : on le calcule nous-mêmes, doigt par doigt.
+func _drag_delta(event: InputEventScreenDrag) -> Vector2:
+        if not OS.has_feature("web"):
+                return event.screen_relative
+        var last: Vector2 = _last_touch.get(event.index, event.position)
+        _last_touch[event.index] = event.position
+        return (event.position - last) * get_viewport().get_final_transform().get_scale()
 
 func _handle_touch_up(finger: int) -> void:
         for name: String in _pressed.keys():
